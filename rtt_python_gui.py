@@ -160,7 +160,9 @@ class RTTViewer:
             [sg.Text('Series 1:', font=FONT, text_color=SERIES), sg.Combo(['—'], default_value='—', key='-PLOT_SERIES_1-', size=(20, 1), enable_events=True, readonly=True, font=FONT),
              sg.Text('Series 2:', font=FONT, text_color=SERIES), sg.Combo(['—'], default_value='—', key='-PLOT_SERIES_2-', size=(20, 1), enable_events=True, readonly=True, font=FONT),
              sg.Text('Series 3:', font=FONT, text_color=SERIES), sg.Combo(['—'], default_value='—', key='-PLOT_SERIES_3-', size=(20, 1), enable_events=True, readonly=True, font=FONT),
-             sg.Checkbox('Separate Y-axes', key='-SEPARATE_Y_AXES-', default=True, enable_events=True, font=FONT, text_color=LABEL)],
+             sg.Checkbox('Separate Y-axes', key='-SEPARATE_Y_AXES-', default=True, enable_events=True, font=FONT, text_color=LABEL),
+             sg.Checkbox('Rolling Window (s):', key='-ROLLING_WINDOW-', default=False, enable_events=True, font=FONT, text_color=LABEL),
+             sg.Input(key='-PLOT_WINDOW_SECONDS-', default_text='30', size=(5, 1), disabled=True, enable_events=True, font=FONT)],
             [sg.Canvas(key='-CANVAS-', size=(800, 600), expand_x=True, expand_y=True)]
         ], expand_x=True, expand_y=True, pad=(0, (4, 0)))]]
 
@@ -235,6 +237,8 @@ class RTTViewer:
         self.plot_lines = {}
         self.plot_toolbar = None
         self.separate_y_axes = True
+        self.rolling_plot_window = False
+        self.plot_window_seconds = 30.0
 
         # Populate series UI with loaded data
         self._update_series_ui()
@@ -522,6 +526,19 @@ class RTTViewer:
         with self._series_lock:
             return list(self.series_data.get(series_name, ()))
 
+    def _set_plot_window_seconds(self, value):
+        try:
+            window_seconds = float(value)
+        except (TypeError, ValueError):
+            return
+        if window_seconds > 0:
+            self.plot_window_seconds = window_seconds
+
+    def _plot_samples(self, data, window_start_time):
+        if self.rolling_plot_window and window_start_time is not None:
+            return [entry for entry in data if entry[0] >= window_start_time]
+        return data
+
     def _update_plot(self):
         canvas_elem = self._window['-CANVAS-']
         canvas = canvas_elem.TKCanvas
@@ -549,12 +566,20 @@ class RTTViewer:
 
         plot_series = [s for s in self.selected_plot_series if s]
         global_start_time = None
+        latest_time = None
         for series_name in plot_series:
             data = self._series_snapshot(series_name)
             if data:
                 t0 = data[0][0]
                 if global_start_time is None or t0 < global_start_time:
                     global_start_time = t0
+                if latest_time is None or data[-1][0] > latest_time:
+                    latest_time = data[-1][0]
+        if self.rolling_plot_window and latest_time is not None:
+            global_start_time = max(
+                global_start_time,
+                latest_time - self.plot_window_seconds,
+            )
 
         if self.separate_y_axes and len(plot_series) > 1:
             has_data = self._plot_separate_axes(plot_series, global_start_time)
@@ -593,7 +618,7 @@ class RTTViewer:
         all_values = []
 
         for i, series_name in enumerate(plot_series):
-            data = self._series_snapshot(series_name)
+            data = self._plot_samples(self._series_snapshot(series_name), global_start_time)
             if data:
                 has_data = True
                 values = [d[1] for d in data]
@@ -624,7 +649,7 @@ class RTTViewer:
             self.plot_ax.set_ylim(y_min - y_margin, y_max + y_margin)
 
             for i, series_name in enumerate(plot_series):
-                data = self._series_snapshot(series_name)
+                data = self._plot_samples(self._series_snapshot(series_name), global_start_time)
                 if data:
                     values = [d[1] for d in data]
                     times = [d[0] - global_start_time for d in data]
@@ -644,7 +669,7 @@ class RTTViewer:
         has_data = False
 
         for i, series_name in enumerate(plot_series):
-            data = self._series_snapshot(series_name)
+            data = self._plot_samples(self._series_snapshot(series_name), global_start_time)
             if not data:
                 continue
 
@@ -826,6 +851,14 @@ class RTTViewer:
             selected = values[event]
             self.selected_plot_series[idx] = '' if selected == '—' else selected
             self._last_plot_data_lengths = {}
+            self._update_plot()
+        elif event == '-ROLLING_WINDOW-':
+            self.rolling_plot_window = values['-ROLLING_WINDOW-']
+            self._window['-PLOT_WINDOW_SECONDS-'].update(disabled=not self.rolling_plot_window)
+            self._set_plot_window_seconds(values['-PLOT_WINDOW_SECONDS-'])
+            self._update_plot()
+        elif event == '-PLOT_WINDOW_SECONDS-':
+            self._set_plot_window_seconds(values['-PLOT_WINDOW_SECONDS-'])
             self._update_plot()
         elif event == '-SEPARATE_Y_AXES-':
             self.separate_y_axes = values['-SEPARATE_Y_AXES-']

@@ -159,6 +159,7 @@ Click **Export CSV** to save all retained series samples with timestamps and cap
 Select up to 3 data series from the dropdowns to plot them in real-time. All series share the same time origin. The chart features:
 - Smooth line interpolation
 - Glow effect and gradient fill under lines
+- Optional rolling time window for live trends
 - Auto-scaling Y-axis
 - Custom toolbar (Home, Back, Forward, Pan, Zoom, Save)
 
