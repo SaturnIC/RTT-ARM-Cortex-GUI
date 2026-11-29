@@ -50,6 +50,7 @@ so this project may also serve as a practical guide for leveraging `pylink` for 
 - **Activate/Deactivate** series independently
 - **Pause/Resume** log display
 - **High-throughput batching** for RTT acquisition and log rendering
+- **Live acquisition diagnostics** showing incoming line rate and processing backlog
 - **Bounded retention** for logs and captured samples during long sessions
 - **Save logs** to file
 - **MCU history** — remembers recently used MCUs

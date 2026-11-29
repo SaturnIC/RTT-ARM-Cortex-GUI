@@ -55,6 +55,10 @@ class RTTViewer:
         self._connect_thread = None
         self._connection_state = 'disconnected'
         self._gui_connected = False
+        self._lines_received_count = 0
+        self._last_stats_refresh_time = time.time()
+        self._last_stats_line_count = 0
+        self._last_acquisition_stats_text = ''
         self._series_lock = threading.RLock()
         self._last_plot_refresh_time = 0.0
 
@@ -179,6 +183,7 @@ class RTTViewer:
              sg.Combo(['SWD', 'JTAG'], default_value=self.last_interface,
                       key='-INTERFACE-', size=(8, 1), auto_size_text=False, font=FONT),
              sg.Push(),
+             sg.Text('', key='-ACQUISITION_STATS-', font=FONT, text_color=MUTED, size=(28, 1)),
              sg.Button('Connect', key='-CONNECT-', font=FONT_BOLD, button_color=('#FFFFFF', '#2D6A9F'), pad=((5, 5), (0, 0))),
              sg.Button('Disconnect', key='-DISCONNECT-', disabled=True, font=FONT, button_color=('#DCDCDC', '#3A2020'), pad=((0, 10), (0, 0))),
              sg.Text('Disconnected', key='-CONNECTION_STATE-', font=FONT, text_color=MUTED, size=(12, 1)),
@@ -333,6 +338,7 @@ class RTTViewer:
                 if 'pause_string' in item:
                     pause_string = item['pause_string']
 
+            self._lines_received_count += len(lines)
             if not clear_requested:
                 self._extract_plot_data_batch(lines)
 
@@ -369,6 +375,22 @@ class RTTViewer:
                 'highlighted_text_list': highlighted_log_lines[:MAX_LOG_LINES_PER_REFRESH],
                 'append': append,
             })
+
+    def _update_acquisition_stats(self):
+        now = time.time()
+        elapsed = now - self._last_stats_refresh_time
+        if elapsed < 0.5:
+            return
+        line_rate = (self._lines_received_count - self._last_stats_line_count) / elapsed
+        self._last_stats_refresh_time = now
+        self._last_stats_line_count = self._lines_received_count
+        stats_text = (
+            f'{line_rate:,.0f} lines/s | input backlog '
+            f'{self.log_processing_input_queue.qsize()} batches'
+        )
+        if stats_text != self._last_acquisition_stats_text:
+            self._window['-ACQUISITION_STATS-'].update(stats_text)
+            self._last_acquisition_stats_text = stats_text
 
     def _filter_mcu_list(self, filter_string):
         selected_mcu = self._window['-MCU-'].get()
@@ -1154,6 +1176,7 @@ class RTTViewer:
                 current_time = time.time()
                 if current_time - self.last_processed_time >= self.log_update_time_interval_s:
                     self._process_display_output_queue()
+                    self._update_acquisition_stats()
                     self.last_processed_time = current_time
 
                     # Update series values view if a series is selected
