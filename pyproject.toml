@@ -1,0 +1,75 @@
+# Packaging metadata for the RTT ARM Cortex SWD/JTAG Logging GUI.
+#
+# This project is a standalone application script (rtt_python_gui.py) plus the
+# `libs/` module tree. It is distributed as frozen executables built with
+# PyInstaller (see rtt_python_gui.spec) and run from source with
+# `python rtt_python_gui.py`; it is NOT published to PyPI.
+#
+# Consequently this file is descriptive: it declares project metadata and
+# dependencies (mirroring requirements.txt) and makes the code layout explicit
+# for tooling. It intentionally declares NO [project.scripts] entry point,
+# because the application has no importable main() function -- all startup
+# logic lives in the `if __name__ == "__main__"` block of rtt_python_gui.py.
+#
+# Pytest configuration lives in pytest.ini and is intentionally NOT duplicated
+# under [tool.pytest.ini_options], so there is a single source of truth.
+
+[build-system]
+# setuptools>=77 is required for the PEP 639 license fields below.
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rtt-python-gui"
+version = "0.1.0"
+description = "Python GUI to display, filter and highlight real-time ARM Cortex RTT log messages received via SEGGER J-Link debug probes"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "SaturnIC" }]
+requires-python = ">=3.10"
+keywords = ["rtt", "segger", "j-link", "arm", "cortex", "logging", "gui"]
+classifiers = [
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Embedded Systems",
+    "Topic :: System :: Logging",
+]
+
+# Mirrors requirements.txt. Keep the two in sync when changing dependencies.
+# Note: numpy is pinned below 2 on Linux because of the PyInstaller ELF
+# alignment issue described in docs/DEVELOPMENT.md; elsewhere numpy arrives
+# transitively through matplotlib.
+dependencies = [
+    "FreeSimpleGUI==5.0.0",
+    "pylink-square",
+    "platformdirs",
+    "matplotlib",
+    "numpy<2; sys_platform == 'linux'",
+]
+
+# Optional dependency groups for development. Kept unpinned like
+# requirements-dev.txt; use requirements-lock.txt as a constraints file for
+# reproducible release environments (see docs/RELEASE.md).
+[project.optional-dependencies]
+test = ["pytest"]
+dev = ["pytest", "pyinstaller"]
+
+[project.urls]
+Homepage = "https://github.com/SaturnIC/RTT-ARM-Cortex-GUI"
+Releases = "https://github.com/SaturnIC/RTT-ARM-Cortex-GUI/releases"
+
+# The layout is a single top-level module plus the `libs` namespace package
+# tree (no __init__.py files). Tests and build-only files are not packaged.
+[tool.setuptools]
+py-modules = ["rtt_python_gui"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["libs*"]
+exclude = ["tests*"]
+namespaces = true

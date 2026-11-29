@@ -60,7 +60,7 @@ so this project may also serve as a practical guide for leveraging `pylink` for 
 ## Prerequisites
 
 ### Host Software
-- Python 3.8+ (https://www.python.org/)
+- Python 3.10+ (https://www.python.org/)
 - SEGGER J-Link Software ([Download](https://www.segger.com/downloads/jlink))
 - Required Python packages (see `requirements.txt`):
   - FreeSimpleGUI
