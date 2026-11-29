@@ -51,6 +51,10 @@ class RTTViewer:
         self.display_output_queue = queue.Queue(maxsize=100)
         self._stop_processing = threading.Event()
         self._processing_thread = None
+        self._connection_control_queue = queue.Queue()
+        self._connect_thread = None
+        self._connection_state = 'disconnected'
+        self._gui_connected = False
         self._series_lock = threading.RLock()
         self._last_plot_refresh_time = 0.0
 
@@ -177,6 +181,7 @@ class RTTViewer:
              sg.Push(),
              sg.Button('Connect', key='-CONNECT-', font=FONT_BOLD, button_color=('#FFFFFF', '#2D6A9F'), pad=((5, 5), (0, 0))),
              sg.Button('Disconnect', key='-DISCONNECT-', disabled=True, font=FONT, button_color=('#DCDCDC', '#3A2020'), pad=((0, 10), (0, 0))),
+             sg.Text('Disconnected', key='-CONNECTION_STATE-', font=FONT, text_color=MUTED, size=(12, 1)),
              sg.Text('\u25CF', key='-STATUS_DOT-', font=('Segoe UI', 12), text_color='#909090', pad=(0, 0))],
             [sg.HorizontalSeparator()],
             [sg.TabGroup([
@@ -248,16 +253,49 @@ class RTTViewer:
 
         self.demo = demo
 
+    def _set_connection_state(self, state):
+        self._connection_state = state
+        self._gui_connected = state == 'connected'
+        state_style = {
+            'connected': ('Connected', '#5FA05F'),
+            'connecting': ('Connecting...', '#D4A574'),
+            'disconnected': ('Disconnected', MUTED),
+        }
+        state_label, state_color = state_style[state]
+        self._window['-CONNECTION_STATE-'].update(state_label, text_color=state_color)
+        self._window['-STATUS_DOT-'].update(text_color=state_color)
+        self._window['-CONNECT-'].update(disabled=state != 'disconnected')
+        self._window['-DISCONNECT-'].update(
+            disabled=state != 'connected',
+            button_color=('#DCDCDC', '#802020' if state == 'connected' else '#3A2020'),
+        )
+
     def _update_gui_status(self, connected):
-        self._gui_connected = connected
+        self._set_connection_state('connected' if connected else 'disconnected')
+
+    def _connect_in_background(self, mcu_name, interface):
+        try:
+            connected = self._rtt_handler.connect(mcu_name, interface=interface)
+        except Exception as error:
+            self._connection_control_queue.put({'connect_error': str(error)})
+            return
         if connected:
-            self._window['-STATUS_DOT-'].update(text_color='#5FA05F')
-            self._window['-DISCONNECT-'].update(disabled=False, button_color=('#DCDCDC', '#802020'))
+            self._connection_control_queue.put({'connected': True, 'mcu_name': mcu_name})
         else:
-            self._window['-STATUS_DOT-'].update(text_color='#909090')
-            self._window['-DISCONNECT-'].update(disabled=True, button_color=('#DCDCDC', '#3A2020'))
-        self._window['-CONNECT-'].update(disabled=connected)
-        #self._window['-PAUSE-'].update(disabled=not connected)
+            self._connection_control_queue.put({'connect_error': 'Connection was not established.'})
+
+    def _poll_connection_control_queue(self):
+        while True:
+            try:
+                message = self._connection_control_queue.get_nowait()
+            except queue.Empty:
+                return
+            if message.get('connected'):
+                self._update_mcu_history(message.get('mcu_name', self._window['-MCU-'].get()))
+                self._set_connection_state('connected')
+            elif 'connect_error' in message:
+                self._set_connection_state('disconnected')
+                sg.popup_error(message['connect_error'])
 
     def _log_processing_thread(self):
         """Drain RTT input in batches; never sleep while work is available."""
@@ -809,9 +847,14 @@ class RTTViewer:
                 selected_interface = self._window['-INTERFACE-'].get()
                 self.last_interface = selected_interface
                 self._save_config()
-                if self._rtt_handler.connect(selected_mcu, interface=selected_interface):
-                    self._update_mcu_history(selected_mcu)
-                    self._update_gui_status(True)
+                self._set_connection_state('connecting')
+                self._connect_thread = threading.Thread(
+                    target=self._connect_in_background,
+                    args=(selected_mcu, selected_interface),
+                    name='jlink-connect',
+                    daemon=True,
+                )
+                self._connect_thread.start()
             except Exception as e:
                 sg.popup_error(str(e))
         elif event == '-DISCONNECT-':
@@ -1092,6 +1135,7 @@ class RTTViewer:
                 event, values = self._window.read(timeout=100)
                 if self.handle_events(event, values) == False:
                     break
+                self._poll_connection_control_queue()
 
                 # Handle widget highlighting
                 input_update = self.log_view.handle_widget_highlighting(
