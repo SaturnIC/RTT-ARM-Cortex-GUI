@@ -1,0 +1,123 @@
+# CI for the RTT ARM Cortex GUI.
+#
+# Design notes:
+# - The default test suite (tests/ except test_main_functionality.py) is
+#   headless and needs neither Tk, a display, nor J-Link hardware, so no xvfb
+#   or system tkinter packages are required here.
+# - GUI/J-Link integration tests stay skipped unless RTT_GUI_RUN_GUI_TESTS=1;
+#   it is explicitly pinned to "0" below so they can never be enabled by
+#   accident in CI.
+# - Python 3.13 is intentionally not in the matrix: requirements.txt pins
+#   numpy<2 on Linux (PyInstaller ELF alignment workaround), and numpy 1.x
+#   has no cp313 wheels.
+# - A single packaging-smoke job verifies that rtt_python_gui.spec still
+#   produces a working executable; it is not run per Python version to keep CI
+#   light.
+
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Headless tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ['3.10', '3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Byte-compile sources (syntax validation)
+        run: python -m compileall -q -f rtt_python_gui.py libs tests
+
+      - name: Run headless test suite
+        run: python -m pytest
+        env:
+          # Keep GUI/J-Link integration tests skipped (see tests/test_main_functionality.py).
+          RTT_GUI_RUN_GUI_TESTS: "0"
+
+  package:
+    name: Packaging smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Check Tk availability (required by the frozen GUI)
+        run: python -c "import tkinter; print('tkinter', tkinter.TkVersion)"
+
+      - name: Build executable from spec
+        run: pyinstaller rtt_python_gui.spec
+
+      - name: Verify executable was produced
+        shell: bash
+        run: |
+          ls -l dist/
+          if [ ! -f dist/rtt_python_gui ] && [ ! -f dist/rtt_python_gui.exe ]; then
+            echo "No executable produced in dist/" >&2
+            exit 1
+          fi
+
+      - name: Smoke-test frozen binary (--help)
+        # Linux only: exit codes and stdout are reliable for a windowless
+        # --help run there. On Windows the build is windowed (console=False),
+        # so only artifact presence is checked.
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x dist/rtt_python_gui
+          ./dist/rtt_python_gui --help
+
+      - name: Upload executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rtt_python_gui-${{ runner.os }}
+          path: |
+            dist/rtt_python_gui
+            dist/rtt_python_gui.exe
+          if-no-files-found: error
+          retention-days: 7
