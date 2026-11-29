@@ -184,11 +184,11 @@ class RTTViewer:
              sg.Combo(['SWD', 'JTAG'], default_value=self.last_interface,
                       key='-INTERFACE-', size=(8, 1), auto_size_text=False, font=FONT),
              sg.Push(),
-             sg.Text('', key='-ACQUISITION_STATS-', font=FONT, text_color=MUTED, size=(28, 1)),
              sg.Button('Connect', key='-CONNECT-', font=FONT_BOLD, button_color=('#FFFFFF', '#2D6A9F'), pad=((5, 5), (0, 0))),
              sg.Button('Disconnect', key='-DISCONNECT-', disabled=True, font=FONT, button_color=('#DCDCDC', '#3A2020'), pad=((0, 10), (0, 0))),
              sg.Text('Disconnected', key='-CONNECTION_STATE-', font=FONT, text_color=MUTED, size=(12, 1)),
              sg.Text('\u25CF', key='-STATUS_DOT-', font=('Segoe UI', 12), text_color='#909090', pad=(0, 0))],
+            [sg.Text('', key='-ACQUISITION_STATS-', font=FONT, text_color=MUTED, pad=((5, 5), (0, 0)))],
             [sg.HorizontalSeparator()],
             [sg.TabGroup([
                 [sg.Tab('Log', log_tab, key='-LOG_TAB-'),
@@ -266,7 +266,7 @@ class RTTViewer:
             'connected': ('Connected', '#5FA05F'),
             'connecting': ('Connecting...', '#D4A574'),
             'disconnecting': ('Disconnecting...', '#D4A574'),
-            'disconnected': ('Disconnected', MUTED),
+            'disconnected': ('Disconnected', '#909090'),
         }
         state_label, state_color = state_style[state]
         self._window['-CONNECTION_STATE-'].update(state_label, text_color=state_color)
