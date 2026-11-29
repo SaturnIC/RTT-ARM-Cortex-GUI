@@ -1,0 +1,54 @@
+# Reproducible dependency set for release builds.
+#
+# This is a `pip freeze` snapshot captured from a clean virtual environment on
+# Linux (x86_64) with CPython 3.12.3. Every version below was actually
+# installed and exercised (test suite run; PyInstaller build tooling invoked).
+#
+# It is NOT hash-pinned and NOT a cross-platform lock: some packages
+# (notably the Linux-only numpy<2 pin from requirements.txt) resolve
+# differently per platform, and PyInstaller has platform-specific
+# transitive dependencies (e.g. pefile/pywin32-ctypes on Windows, macholib on
+# macOS) that are not listed here. Re-generate it on the platform/Python you
+# are releasing from, and review the diff before committing:
+#
+#     python3.12 -m venv /tmp/rtt-lock
+#     /tmp/rtt-lock/bin/python -m pip install --upgrade pip
+#     /tmp/rtt-lock/bin/python -m pip install -r requirements-dev.txt pyinstaller
+#     /tmp/rtt-lock/bin/python -m pip freeze --exclude-editable > requirements-lock.txt
+#
+# Usage (as a constraints file; requirements*.txt stay the source of truth
+# for the dependency ranges):
+#
+#     python -m pip install -r requirements-dev.txt -c requirements-lock.txt
+#     python -m pip install pyinstaller -c requirements-lock.txt
+#
+# CI deliberately installs from requirements-dev.txt WITHOUT these
+# constraints, so that drift in upstream releases is caught early. Use this
+# file for release builds that must be reproducible. See docs/RELEASE.md.
+
+# --- runtime + test dependencies (snapshot of requirements-dev.txt) ---
+contourpy==1.3.3
+cycler==0.12.1
+fonttools==4.69.1
+FreeSimpleGUI==5.0.0
+iniconfig==2.3.1
+kiwisolver==1.5.1
+matplotlib==3.11.2
+numpy==1.26.4
+packaging==26.4
+pillow==13.0.0
+platformdirs==4.14.9
+pluggy==1.7.0
+psutil==7.2.2
+Pygments==2.21.0
+pylink-square==2.1.0
+pyparsing==3.3.3
+pytest==9.2.0
+python-dateutil==4.0.0
+tzdata==2026.6
+
+# --- build tooling (release builds only; not in requirements-dev.txt) ---
+altgraph==0.17.5
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
+setuptools==84.2.1
