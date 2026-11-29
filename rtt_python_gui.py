@@ -12,7 +12,6 @@ matplotlib.rcParams['font.sans-serif'] = ['Inter', 'Segoe UI', 'Helvetica Neue',
 matplotlib.rcParams['mathtext.default'] = 'regular'
 
 import matplotlib.pyplot as plt
-import numpy as np
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 import libs.log.log_controller as log_controller
 from libs.config_store import ConfigStore
@@ -20,6 +19,7 @@ from libs.jlink.rtt_handler import RTTHandler
 from libs.jlink.demo_rtt_handler import DemoRTTHandler
 from libs.log.log_view import LogView
 from libs.log.series_extractor import compile_pattern, extract_values, generate_pattern
+from libs.plot.series_plot_data import downsample_samples
 from platformdirs import user_data_dir
 from pathlib import Path
 import re
@@ -560,11 +560,7 @@ class RTTViewer:
         return fig, ax, canvas_agg, toolbar
 
     def _smooth_data(self, times, values, n_points=2_000):
-        """Bound rendering work without generating artificial samples."""
-        if len(times) <= n_points:
-            return np.asarray(times), np.asarray(values)
-        indices = np.linspace(0, len(times) - 1, n_points, dtype=int)
-        return np.asarray(times)[indices], np.asarray(values)[indices]
+        return downsample_samples(times, values, n_points)
 
     def _generate_pattern(self, log_line, number_str):
         return generate_pattern(log_line, number_str)
