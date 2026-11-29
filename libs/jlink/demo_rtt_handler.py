@@ -31,6 +31,9 @@ class DemoRTTHandler(RTTHandlerInterface):
         self._start_demo_thread()
         return True
 
+    def get_connection_info(self):
+        return {'target': 'DEMO_MCU', 'probe': 'Demo RTT source'}
+
     def disconnect(self):
         """
         Stop the demo thread and mark as disconnected.

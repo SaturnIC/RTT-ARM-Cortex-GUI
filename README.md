@@ -119,7 +119,7 @@ This replays a sample log file so you can explore filtering, highlighting, data 
 1. Connect MCU via J-Link to your PC
 2. Select your target MCU from the dropdown. Type to filter the list.
 3. Select the interface (SWD or JTAG).
-4. Click **Connect**. The status indicator shows *Connecting...*, then turns green when connected.
+4. Click **Connect**. The status indicator shows *Connecting...*, then turns green when connected. Hover the status to see available target and J-Link probe details.
 5. Click **Disconnect** to terminate the connection.
 
 ### Log Tab

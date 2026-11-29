@@ -27,6 +27,15 @@ class RTTHandlerInterface(ABC):
         """
         pass
     
+    def get_connection_info(self):
+        """
+        Get optional target/probe details for status display.
+
+        Returns:
+            dict: Human-readable connection information.
+        """
+        return {}
+
     @abstractmethod
     def disconnect(self):
         """

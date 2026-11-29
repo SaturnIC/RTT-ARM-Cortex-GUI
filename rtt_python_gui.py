@@ -55,6 +55,7 @@ class RTTViewer:
         self._connect_thread = None
         self._connection_state = 'disconnected'
         self._gui_connected = False
+        self._connection_details_text = ''
         self._lines_received_count = 0
         self._last_stats_refresh_time = time.time()
         self._last_stats_line_count = 0
@@ -269,6 +270,9 @@ class RTTViewer:
         state_label, state_color = state_style[state]
         self._window['-CONNECTION_STATE-'].update(state_label, text_color=state_color)
         self._window['-STATUS_DOT-'].update(text_color=state_color)
+        tooltip_text = self._connection_details_text if state == 'connected' else ''
+        self._window['-STATUS_DOT-'].set_tooltip(tooltip_text)
+        self._window['-CONNECTION_STATE-'].set_tooltip(tooltip_text)
         self._window['-CONNECT-'].update(disabled=state != 'disconnected')
         self._window['-DISCONNECT-'].update(
             disabled=state != 'connected',
@@ -285,7 +289,11 @@ class RTTViewer:
             self._connection_control_queue.put({'connect_error': str(error)})
             return
         if connected:
-            self._connection_control_queue.put({'connected': True, 'mcu_name': mcu_name})
+            self._connection_control_queue.put({
+                'connected': True,
+                'mcu_name': mcu_name,
+                'connection_info': self._rtt_handler.get_connection_info(),
+            })
         else:
             self._connection_control_queue.put({'connect_error': 'Connection was not established.'})
 
@@ -297,6 +305,14 @@ class RTTViewer:
                 return
             if message.get('connected'):
                 self._update_mcu_history(message.get('mcu_name', self._window['-MCU-'].get()))
+                connection_info = message.get('connection_info') or {}
+                labels = [('Target', 'target'), ('Probe', 'probe'),
+                          ('Serial', 'serial_number'), ('Firmware', 'firmware')]
+                self._connection_details_text = '\n'.join(
+                    f'{label}: {connection_info[key]}'
+                    for label, key in labels
+                    if connection_info.get(key)
+                )
                 self._set_connection_state('connected')
             elif 'connect_error' in message:
                 self._set_connection_state('disconnected')

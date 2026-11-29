@@ -15,6 +15,7 @@ class RTTHandler(RTTHandlerInterface):
         self._supported_mcu_list = [self._jlink.supported_device(i).name.upper() for i in range(self._jlink.num_supported_devices())]
         self._log_queue = log_processing_input_queue
         self._connected = False
+        self._connected_mcu = None
         self._rtt_thread = None
         self._buffer = ""
         self._byte_buffer = b""
@@ -57,6 +58,7 @@ class RTTHandler(RTTHandlerInterface):
                 self._log_queue.put({"line": "connected, starting RTT...\n"})
                 self._jlink.rtt_start(block_address)
                 self._connected = True
+                self._connected_mcu = mcu_name
 
                 self._rtt_thread = threading.Thread(
                     target=self._read_rtt,
@@ -66,15 +68,33 @@ class RTTHandler(RTTHandlerInterface):
                 return True
             except Exception as e:
                 self._connected = False
+                self._connected_mcu = None
                 self._stop_event.set()
                 self._rtt_thread = None
                 self._close_jlink()
                 raise Exception(f'Connection failed: {str(e)}') from e
 
+    def get_connection_info(self):
+        """Return probe and target details when available from J-Link."""
+        info = {'target': self._connected_mcu}
+        probe_attributes = {
+            'probe': 'product_name',
+            'serial_number': 'serial_number',
+            'firmware': 'firmware',
+        }
+        for label, attribute in probe_attributes.items():
+            try:
+                value = getattr(self._jlink, attribute)
+            except Exception:
+                value = None
+            if value not in (None, ''):
+                info[label] = str(value)
+        return info
+
     def disconnect(self):
-        """Disconnect from the MCU and stop RTT."""
         with self._connection_lock:
             self._connected = False
+            self._connected_mcu = None
             self._stop_event.set()
             thread = self._rtt_thread
 
@@ -172,6 +192,7 @@ class RTTHandler(RTTHandlerInterface):
             read_error = e
         finally:
             self._connected = False
+            self._connected_mcu = None
             self._stop_event.set()
             self._flush_buffer()
             if read_error is not None:

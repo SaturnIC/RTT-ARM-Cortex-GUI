@@ -97,6 +97,7 @@ def test_incremental_utf8_lines_and_leading_digits(monkeypatch):
     reads = [b"001 first\n", encoded[:1], encoded[1:4], encoded[4:], b"last011"]
     handler, fake, log_queue = make_handler(monkeypatch, reads)
     handler.connect("test_mcu")
+    assert handler.get_connection_info() == {"target": "test_mcu"}
     items, lines = wait_for_lines(log_queue, 2)
     handler.disconnect()
     items.append(log_queue.get(timeout=1))
