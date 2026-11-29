@@ -1,11 +1,15 @@
+import codecs
 import pylink
-import threading
 import queue
 import re
-import time
+import threading
 from libs.jlink.rtt_handler_interface import RTTHandlerInterface
 
+
 class RTTHandler(RTTHandlerInterface):
+    _MAX_READS_PER_LOOP = 8
+    _MAX_LINES_PER_BATCH = 256
+
     def __init__(self, log_processing_input_queue):
         self._jlink = pylink.JLink()
         self._supported_mcu_list = [self._jlink.supported_device(i).name.upper() for i in range(self._jlink.num_supported_devices())]
@@ -13,7 +17,12 @@ class RTTHandler(RTTHandlerInterface):
         self._connected = False
         self._rtt_thread = None
         self._buffer = ""
+        self._byte_buffer = b""
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="ignore")
+        self._stop_event = threading.Event()
+        self._connection_lock = threading.Lock()
         self._ansi_pattern = re.compile(rb'\x1b\[[0-9;]*[a-zA-Z]')
+        self._partial_ansi_pattern = re.compile(rb'\x1b(?:\[[0-9;]*)?$')
 
     def connect(self, mcu_name, interface='SWD', block_address=None):
         """
@@ -27,114 +36,157 @@ class RTTHandler(RTTHandlerInterface):
         Returns:
             bool: True if connection was successful, False otherwise.
         """
-        try:
-            self._jlink.open()
-            line = "connecting to %s via %s...\n" % (mcu_name, interface)
-            self._log_queue.put({"line" : line  + '\n'})
-            if interface == 'SWD':
-                self._jlink.set_tif(pylink.enums.JLinkInterfaces.SWD)
-            elif interface == 'JTAG':
-                self._jlink.set_tif(pylink.enums.JLinkInterfaces.JTAG)
-            else:
-                raise ValueError(f"Unsupported interface: {interface}")
-            self._jlink.connect(mcu_name)
-            self._log_queue.put({"line" : "connected, starting RTT...\n"})
-            self._jlink.rtt_start(block_address)
-            self._connected = True
+        with self._connection_lock:
+            if self._connected or (self._rtt_thread is not None and self._rtt_thread.is_alive()):
+                raise Exception("Connection failed: an RTT reader is already active")
 
-            # Start RTT read thread
-            self._rtt_thread = threading.Thread(
-                target=self._read_rtt,
-                daemon=True
-            )
-            self._rtt_thread.start()
+            self._stop_event.clear()
+            self._buffer = ""
+            self._byte_buffer = b""
+            self._decoder.reset()
+            try:
+                self._jlink.open()
+                self._log_queue.put({"line": "connecting to %s via %s...\n" % (mcu_name, interface)})
+                if interface == 'SWD':
+                    self._jlink.set_tif(pylink.enums.JLinkInterfaces.SWD)
+                elif interface == 'JTAG':
+                    self._jlink.set_tif(pylink.enums.JLinkInterfaces.JTAG)
+                else:
+                    raise ValueError(f"Unsupported interface: {interface}")
+                self._jlink.connect(mcu_name)
+                self._log_queue.put({"line": "connected, starting RTT...\n"})
+                self._jlink.rtt_start(block_address)
+                self._connected = True
 
-            return True
-        except pylink.JLinkException as e:
-            self.disconnect()
-            raise Exception(f'Connection failed: {str(e)}')
+                self._rtt_thread = threading.Thread(
+                    target=self._read_rtt,
+                    daemon=True
+                )
+                self._rtt_thread.start()
+                return True
+            except Exception as e:
+                self._connected = False
+                self._stop_event.set()
+                self._rtt_thread = None
+                self._close_jlink()
+                raise Exception(f'Connection failed: {str(e)}') from e
 
     def disconnect(self):
-        """
-        Disconnect from the MCU and stop RTT.
-        """
-        if self._connected:
-            self._jlink.close()
+        """Disconnect from the MCU and stop RTT."""
+        with self._connection_lock:
             self._connected = False
+            self._stop_event.set()
+            thread = self._rtt_thread
+
+
+        if thread is not None and thread is not threading.current_thread():
+            thread.join()
+
+        with self._connection_lock:
+            self._connected = False
+            self._stop_event.set()
+            self._rtt_thread = None
+            self._close_jlink()
+
+    def _close_jlink(self):
+        try:
+            self._jlink.rtt_stop()
+        except Exception:
+            pass
+        try:
+            self._jlink.close()
+        except Exception:
+            pass
 
     def remove_ansi_bytes(self, byte_str: bytes) -> bytes:
-        """
-        Remove ANSI escape sequences from a byte string.
+        """Remove complete ANSI escape sequences from a byte string."""
+        return self._ansi_pattern.sub(b'', byte_str)
 
-        Args:
-            byte_str (bytes): Input byte string containing ANSI codes.
+    def _clean_bytes(self, data, final=False):
+        """Clean terminal sequences while retaining incomplete sequences."""
+        data = self._byte_buffer + bytes(data)
+        self._byte_buffer = b""
 
-        Returns:
-            bytes: Cleaned byte string without ANSI sequences.
-        """
-        cleaned = self._ansi_pattern.sub(b'', byte_str)
-        return cleaned
+        if not final:
+            partial_ansi = self._partial_ansi_pattern.search(data)
+            if partial_ansi:
+                self._byte_buffer = data[partial_ansi.start():]
+                data = data[:partial_ansi.start()]
+            elif data.endswith(b'\n\xff'):
+                # Wait for the optional terminal zero after FF.
+                self._byte_buffer = data[-2:]
+                data = data[:-2]
+            elif data.endswith(b'\n'):
+                # A following FF may modify this newline.
+                self._byte_buffer = data[-1:]
+                data = data[:-1]
+
+        data = self.remove_ansi_bytes(data)
+        data = data.replace(b'\n\xff0', b'\n').replace(b'\n\xff', b'\n')
+        if final:
+            data += self._byte_buffer
+            data = self.remove_ansi_bytes(data)
+            data = data.replace(b'\n\xff0', b'\n').replace(b'\n\xff', b'\n')
+            self._byte_buffer = b""
+        return data
 
     def _insert_lines_in_log_processing_queue(self, lines):
-        for line in lines:
-            if line:  # Skip empty lines
-                self._log_queue.put({"line" : line  + '\n'})
+        lines = [line for line in lines if line]
+        if lines:
+            self._log_queue.put({"lines": lines})
+
+    def _process_data(self, data):
+        text = self._decoder.decode(self._clean_bytes(data))
+        self._buffer += text.replace('\r', '')
+        *complete, self._buffer = self._buffer.split('\n')
+        return [line + '\n' for line in complete]
+
+    def _flush_buffer(self):
+        text = self._decoder.decode(self._clean_bytes(b"", final=True), final=True)
+        self._buffer += text.replace('\r', '')
+        if self._buffer:
+            line, self._buffer = self._buffer, ""
+            self._insert_lines_in_log_processing_queue([line])
 
     def _read_rtt(self):
-        """
-        Continuously read RTT data, parse into lines, and put each line into the log queue.
-        """
-        while self._connected:
-            try:
-                data = self._jlink.rtt_read(0, 4096)
-                if data:
-                    byte_string = bytes(data)
-                    ansi_clean_string = self.remove_ansi_bytes(byte_string)
-                    ff_clean_string = ansi_clean_string.replace(b'\n\xff0', b'\n').replace(b'\n\xff', b'\n')
-                    latin_string = ff_clean_string.decode('utf-8', errors='ignore') # first two bytes used in header?
-                    full_string = self._buffer + latin_string
+        """Continuously read RTT data and put bounded line batches on the queue."""
+        read_error = None
+        try:
+            while not self._stop_event.is_set():
+                received_data = False
+                lines = []
+                for _ in range(self._MAX_READS_PER_LOOP):
+                    data = self._jlink.rtt_read(0, 4096)
+                    if not data:
+                        break
+                    received_data = True
+                    lines.extend(self._process_data(data))
+                    while len(lines) >= self._MAX_LINES_PER_BATCH:
+                        self._insert_lines_in_log_processing_queue(lines[:self._MAX_LINES_PER_BATCH])
+                        lines = lines[self._MAX_LINES_PER_BATCH:]
 
-                    # parse lines
-                    lines = full_string.replace('\r', '').split('\n')
-                    lines = [line.lstrip('01') for line in lines]
-                    if full_string.endswith('\n'):
-                        # Complete data, forward all lines
-                        self._insert_lines_in_log_processing_queue(lines)
-                        self._buffer = ""
-                    else:
-                        # Incomplete data, accumulate in buffer
-                        self._insert_lines_in_log_processing_queue(lines[:-1])
-                        self._buffer = lines[-1]
-
-            except pylink.JLinkException:
-                break
-            time.sleep(0.1)
+                self._insert_lines_in_log_processing_queue(lines)
+                if not received_data:
+                    self._stop_event.wait(0.001)
+        except Exception as e:
+            read_error = e
+        finally:
+            self._connected = False
+            self._stop_event.set()
+            self._flush_buffer()
+            if read_error is not None:
+                self._insert_lines_in_log_processing_queue([f"RTT read error: {read_error}\n"])
 
     def get_supported_mcus(self):
-        """
-        Get the list of supported MCUs.
-
-        Returns:
-            List of MCU strings.
-        """
+        """Get the list of supported MCUs."""
         return self._supported_mcu_list
 
     @property
     def is_connected(self):
-        """
-        Check if currently connected to an MCU.
-
-        Returns:
-            bool: True if connected, False otherwise.
-        """
+        """Check if currently connected to an MCU."""
         return self._connected
 
     @property
     def log_queue(self):
-        """
-        Get the queue containing RTT log data.
-
-        Returns:
-            queue.Queue: Queue with RTT data.
-        """
+        """Get the queue containing RTT log data."""
         return self._log_queue

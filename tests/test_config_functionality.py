@@ -1,147 +1,51 @@
-"""
-Test suite for config functionality
-Tests the config.json file handling including MCU history and interface persistence
-"""
+"""Tests for atomic production configuration loading and saving."""
 
 import json
-import os
-import tempfile
+
 import pytest
-from pathlib import Path
+
+from libs.config_store import ConfigStore
 
 
-class TestConfigFunctionality:
-    """Test config file loading and saving functionality"""
+def test_save_and_load_config(tmp_path):
+    path = tmp_path / 'nested' / 'config.json'
+    expected = {
+        'mcu_history': ['STM32F427II', 'STM32F103C8'],
+        'last_interface': 'JTAG',
+        'data_series': [{'name': 'Temperature', 'pattern': 'temp=<N>'}],
+    }
 
-    def test_save_and_load_config(self):
-        """Test saving and loading complete config structure"""
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            temp_config_path = f.name
+    ConfigStore(path).save(expected)
 
-        try:
-            # Test saving config
-            config = {
-                'mcu_history': ['STM32F427II', 'STM32F103C8'],
-                'last_interface': 'JTAG'
-            }
-
-            with open(temp_config_path, 'w') as f:
-                json.dump(config, f)
-
-            # Test loading config
-            with open(temp_config_path, 'r') as f:
-                loaded_config = json.load(f)
-
-            assert loaded_config == config
-            assert loaded_config['mcu_history'] == ['STM32F427II', 'STM32F103C8']
-            assert loaded_config['last_interface'] == 'JTAG'
-
-        finally:
-            # Clean up
-            if os.path.exists(temp_config_path):
-                os.unlink(temp_config_path)
-
-    def test_backward_compatibility_with_old_config(self):
-        """Test that old config format (list only) still works"""
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            temp_config_path = f.name
-
-        try:
-            # Old config format - just a list
-            old_config = ['STM32F427II', 'STM32F103C8']
-            with open(temp_config_path, 'w') as f:
-                json.dump(old_config, f)
-
-            # Simulate the load logic from RTTViewer
-            try:
-                with open(temp_config_path, 'r') as f:
-                    data = json.load(f)
-                    if isinstance(data, dict):
-                        loaded_config = data
-                    else:
-                        loaded_config = {'mcu_history': data if isinstance(data, list) else [], 'last_interface': 'SWD'}
-            except Exception:
-                loaded_config = {'mcu_history': [], 'last_interface': 'SWD'}
-
-            assert loaded_config['mcu_history'] == old_config
-            assert loaded_config['last_interface'] == 'SWD'
-
-        finally:
-            # Clean up
-            if os.path.exists(temp_config_path):
-                os.unlink(temp_config_path)
-
-    def test_config_with_empty_history(self):
-        """Test config handling with empty MCU history"""
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            temp_config_path = f.name
-
-        try:
-            config = {
-                'mcu_history': [],
-                'last_interface': 'SWD'
-            }
-
-            with open(temp_config_path, 'w') as f:
-                json.dump(config, f)
-
-            # Test loading
-            with open(temp_config_path, 'r') as f:
-                loaded_config = json.load(f)
-
-            assert loaded_config['mcu_history'] == []
-            assert loaded_config['last_interface'] == 'SWD'
-
-        finally:
-            # Clean up
-            if os.path.exists(temp_config_path):
-                os.unlink(temp_config_path)
-
-    def test_config_file_not_exists(self):
-        """Test behavior when config file doesn't exist"""
-        # Simulate the load logic when file doesn't exist
-        try:
-            with open('/nonexistent/config.json', 'r') as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    loaded_config = data
-                else:
-                    loaded_config = {'mcu_history': data if isinstance(data, list) else [], 'last_interface': 'SWD'}
-        except Exception:
-            loaded_config = {'mcu_history': [], 'last_interface': 'SWD'}
-
-        assert loaded_config['mcu_history'] == []
-        assert loaded_config['last_interface'] == 'SWD'
-
-    def test_invalid_json_config(self):
-        """Test handling of invalid JSON in config file"""
-        temp_config_path = None
-        try:
-            # Create temp file and write invalid JSON
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-                temp_config_path = f.name
-                # Write invalid JSON
-                f.write('{invalid json content')
-
-            # Simulate the load logic
-            try:
-                with open(temp_config_path, 'r') as f:
-                    data = json.load(f)
-                    if isinstance(data, dict):
-                        loaded_config = data
-                    else:
-                        loaded_config = {'mcu_history': data if isinstance(data, list) else [], 'last_interface': 'SWD'}
-            except Exception:
-                loaded_config = {'mcu_history': [], 'last_interface': 'SWD'}
-
-            assert loaded_config['mcu_history'] == []
-            assert loaded_config['last_interface'] == 'SWD'
-
-        finally:
-            # Clean up
-            if temp_config_path and os.path.exists(temp_config_path):
-                os.unlink(temp_config_path)
+    assert ConfigStore(path).load() == expected
+    assert not path.with_suffix('.json.tmp').exists()
 
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+def test_backward_compatibility_with_old_config(tmp_path):
+    path = tmp_path / 'config.json'
+    old_config = ['STM32F427II', 'STM32F103C8']
+    path.write_text(json.dumps(old_config), encoding='utf-8')
+
+    assert ConfigStore(path).load() == {
+        'mcu_history': old_config,
+        'last_interface': 'SWD',
+        'data_series': [],
+    }
+
+
+def test_config_with_empty_history(tmp_path):
+    path = tmp_path / 'config.json'
+    config = {'mcu_history': [], 'last_interface': 'SWD'}
+    path.write_text(json.dumps(config), encoding='utf-8')
+    assert ConfigStore(path).load() == config
+
+
+def test_config_file_does_not_exist(tmp_path):
+    assert ConfigStore(tmp_path / 'missing.json').load() == ConfigStore.defaults()
+
+
+def test_invalid_json_config_raises_actionable_error(tmp_path):
+    path = tmp_path / 'config.json'
+    path.write_text('{invalid json content', encoding='utf-8')
+    with pytest.raises(json.JSONDecodeError):
+        ConfigStore(path).load()

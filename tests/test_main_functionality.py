@@ -7,6 +7,12 @@ import sys
 import os
 import pytest
 
+if os.environ.get('RTT_GUI_RUN_GUI_TESTS') != '1':
+    pytest.skip(
+        'GUI/J-Link integration tests require RTT_GUI_RUN_GUI_TESTS=1, Tk, a display, and J-Link',
+        allow_module_level=True,
+    )
+
 # Add the libs directory to the path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 

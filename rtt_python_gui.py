@@ -1,10 +1,10 @@
 import FreeSimpleGUI as sg
-import json
 import os
 import time
 import queue
 import threading
 import argparse
+from collections import deque
 import matplotlib
 matplotlib.rcParams['font.family'] = 'sans-serif'
 matplotlib.rcParams['font.sans-serif'] = ['Inter', 'Segoe UI', 'Helvetica Neue', 'DejaVu Sans']
@@ -14,25 +14,29 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 import libs.log.log_controller as log_controller
-from datetime import datetime
+from libs.config_store import ConfigStore
 from libs.jlink.rtt_handler import RTTHandler
 from libs.jlink.demo_rtt_handler import DemoRTTHandler
-from libs.jlink.rtt_handler_interface import RTTHandlerInterface
 from libs.log.log_view import LogView
+from libs.log.series_extractor import compile_pattern, extract_values, generate_pattern
 from platformdirs import user_data_dir
 from pathlib import Path
-import fnmatch
 import re
 
 # constants
 LOG_UPDATE_TIME_INTERVAL_ms = 100
+PLOT_UPDATE_TIME_INTERVAL_ms = 250
+MAX_LOG_ITEMS_PER_BATCH = 2_000
+MAX_LOG_LINES_PER_BATCH = 5_000
+MAX_LOG_LINES_PER_REFRESH = 5_000
+MAX_SERIES_SAMPLES = 100_000
+MAX_SERIES_VALUES_SHOWN = 1_000
 
 # configure config file path
 APP_NAME = "RTT_GUI"
 APP_AUTHOR = "SaturnIC"
 CONFIG_FILE_NAME = "config.json"
 config_file_dir = Path(user_data_dir(APP_NAME, APP_AUTHOR))
-config_file_dir.mkdir(parents=True, exist_ok=True)
 
 class RTTViewer:
     def __init__(self, demo=False):
@@ -41,9 +45,13 @@ class RTTViewer:
         self.last_processed_time = time.time()
         self.log_update_time_interval_s = LOG_UPDATE_TIME_INTERVAL_ms / 1000.0
 
-        # Create queues
-        self.log_processing_input_queue = queue.Queue()
-        self.display_output_queue = queue.Queue()
+        # Create bounded queues and an explicit processing-worker lifecycle.
+        self.log_processing_input_queue = queue.Queue(maxsize=5_000)
+        self.display_output_queue = queue.Queue(maxsize=100)
+        self._stop_processing = threading.Event()
+        self._processing_thread = None
+        self._series_lock = threading.RLock()
+        self._last_plot_refresh_time = 0.0
 
         # Initialize RTT Handler
         if demo:
@@ -56,7 +64,15 @@ class RTTViewer:
         config = self._load_config()
         self.mcu_history = config.get('mcu_history', [])
         self.last_interface = config.get('last_interface', 'SWD')
-        self.data_series = config.get('data_series', [])
+        self.data_series = []
+        self._series_patterns = {}
+        for series in config.get('data_series', []):
+            try:
+                self._series_patterns[series['name']] = compile_pattern(series['pattern'])
+                self.data_series.append({'name': series['name'], 'pattern': series['pattern']})
+            except (KeyError, TypeError, ValueError, re.error):
+                # Ignore malformed/legacy entries while preserving valid ones.
+                continue
         # Initialize MCU combo values with history
         # GUI setup
         # Modern dark color palette
@@ -227,6 +243,7 @@ class RTTViewer:
         self.demo = demo
 
     def _update_gui_status(self, connected):
+        self._gui_connected = connected
         if connected:
             self._window['-STATUS_DOT-'].update(text_color='#5FA05F')
             self._window['-DISCONNECT-'].update(disabled=False, button_color=('#DCDCDC', '#802020'))
@@ -237,81 +254,107 @@ class RTTViewer:
         #self._window['-PAUSE-'].update(disabled=not connected)
 
     def _log_processing_thread(self):
-        while True:
+        """Drain RTT input in batches; never sleep while work is available."""
+        while not self._stop_processing.is_set():
             try:
-                # Get element from input queue
-                log_input = self.log_processing_input_queue.get(timeout=0.1)
-
-                # Parse log processing item
-                line = log_input["line"] if "line" in log_input else ""
-                filter_string = log_input["filter_string"] if "filter_string" in log_input else None
-                highlight_string = log_input["highlight_string"] if "highlight_string" in log_input else None
-                pause_string = log_input["pause_string"] if "pause_string" in log_input else None
-
-                # Extract plot data
-                if line and self.active_series_names:
-                    self._extract_plot_data(line)
-
-                # Invoke processing
-                update_info = self.log_handler["process"](line, filter_string, highlight_string, pause_string)
-
-                # Add processing result to output queue
-                self.display_output_queue.put(update_info)
+                first_item = self.log_processing_input_queue.get(timeout=0.1)
             except queue.Empty:
-                pass
-            time.sleep(0.01)
+                continue
+
+            items = [first_item]
+            line_count = len(first_item.get('lines', ())) + bool(first_item.get('line'))
+            clear_requested = bool(first_item.get('clear'))
+            while (not clear_requested and len(items) < MAX_LOG_ITEMS_PER_BATCH
+                   and line_count < MAX_LOG_LINES_PER_BATCH):
+                try:
+                    item = self.log_processing_input_queue.get_nowait()
+                except queue.Empty:
+                    break
+                items.append(item)
+                line_count += len(item.get('lines', ())) + bool(item.get('line'))
+                clear_requested = bool(item.get('clear'))
+
+            lines = []
+            filter_string = None
+            highlight_string = None
+            pause_string = None
+            for item in items:
+                if item.get('line'):
+                    lines.append(item['line'])
+                lines.extend(item.get('lines', ()))
+                if 'filter_string' in item:
+                    filter_string = item['filter_string']
+                if 'highlight_string' in item:
+                    highlight_string = item['highlight_string']
+                if 'pause_string' in item:
+                    pause_string = item['pause_string']
+
+            if not clear_requested:
+                self._extract_plot_data_batch(lines)
+
+            update_info = self.log_handler['process_batch'](
+                lines,
+                filter_string=filter_string,
+                highlight_string=highlight_string,
+                pause_string=pause_string,
+            )
+            if update_info['highlighted_text_list'] or not update_info['append']:
+                self.display_output_queue.put(update_info)
+            if clear_requested:
+                self.display_output_queue.put(self.log_handler['process_batch'](clear=True))
 
     def _process_display_output_queue(self):
-        count = 0
-        max_per_call = 20  # Limit to 100 lines per GUI update to prevent overload
+        """Coalesce worker updates into one Tk insertion per GUI refresh."""
         highlighted_log_lines = []
-        update_info = []
-        while not self.display_output_queue.empty() and count < max_per_call:
+        append = True
+        received_update = False
+        while len(highlighted_log_lines) < MAX_LOG_LINES_PER_REFRESH:
             try:
                 update_info = self.display_output_queue.get_nowait()
-                highlighted_log_lines += update_info['highlighted_text_list']
-                count += 1
-                if update_info["append"] == False:
-                    break
             except queue.Empty:
                 break
-        if update_info != []:
-            # print processed lines
-            #highlighted_log_lines.append((f"count on print: {count}", False))
-            update_info['highlighted_text_list'] = highlighted_log_lines
-            self.log_view.display_log_update(update_info)
-        #else:
-        #    # call log gui update at least once per second
-        #    if (datetime.now() - log_controller.get_last_log_gui_filter_update_date()).total_seconds() > log_controller.GUI_MINIMUM_REFRESH_INTERVAL_s:
-        #        update_info = self.log_handler["process"]("")
-        #        self.log_view.display_log_update(update_info)
+            received_update = True
+            if not update_info['append']:
+                # A reset invalidates every previously queued append before it.
+                highlighted_log_lines = []
+            append = update_info['append']
+            highlighted_log_lines.extend(update_info['highlighted_text_list'])
+
+        if received_update:
+            self.log_view.display_log_update({
+                'highlighted_text_list': highlighted_log_lines[:MAX_LOG_LINES_PER_REFRESH],
+                'append': append,
+            })
 
     def _filter_mcu_list(self, filter_string):
-        input_text = filter_string.upper()
-        filtered = [mcu for mcu in self.supported_mcu_list if input_text in mcu]
-        self._window['-MCU-'].update(values=filtered)
+        selected_mcu = self._window['-MCU-'].get()
+        if not filter_string:
+            values = self._build_mcu_combo_values()
+        else:
+            input_text = filter_string.upper()
+            values = [mcu for mcu in self.supported_mcu_list if input_text in mcu]
+        self._window['-MCU-'].update(values=values, value=selected_mcu)
 
     def _load_config(self):
         try:
-            with open(self._config_file_path, 'r') as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    return data
-        except Exception:
-            pass
-        return {'mcu_history': [], 'last_interface': 'SWD'}
+            return ConfigStore(self._config_file_path).load()
+        except (OSError, ValueError) as error:
+            print(f'Failed to load configuration: {error}')
+            return ConfigStore.defaults()
 
     def _save_config(self):
+        config = {
+            'mcu_history': self.mcu_history,
+            'last_interface': self.last_interface,
+            'data_series': self.data_series
+        }
         try:
-            config = {
-                'mcu_history': self.mcu_history,
-                'last_interface': self.last_interface,
-                'data_series': self.data_series
-            }
-            with open(self._config_file_path, 'w') as f:
-                json.dump(config, f)
-        except Exception:
-            pass
+            ConfigStore(self._config_file_path).save(config)
+        except (OSError, TypeError, ValueError) as error:
+            if hasattr(self, '_window'):
+                sg.popup_error(f'Failed to save configuration: {error}')
+            else:
+                print(f'Failed to save configuration: {error}')
 
     def _build_mcu_combo_values(self):
         combo = []
@@ -330,51 +373,34 @@ class RTTViewer:
     def _update_mcu_history(self, mcu):
         if mcu in self.supported_mcu_list:
             if mcu in self.mcu_history:
-                pass
-                #self.mcu_history.remove(mcu)
-            else:
-                self.mcu_history.insert(0, mcu)
+                self.mcu_history.remove(mcu)
+            self.mcu_history.insert(0, mcu)
             self.mcu_history = self.mcu_history[:10]
             self._save_config()
             self._update_mcu_combo()
 
+    def _extract_plot_data_batch(self, lines):
+        with self._series_lock:
+            active_patterns = [
+                (name, self._series_patterns[name])
+                for name in self.active_series_names
+                if name in self._series_patterns
+            ]
+            if not active_patterns:
+                return
+            for line in lines:
+                timestamp = time.time()
+                for series_name, compiled_pattern in active_patterns:
+                    values = extract_values(compiled_pattern, line)
+                    if values:
+                        samples = self.series_data.setdefault(
+                            series_name, deque(maxlen=MAX_SERIES_SAMPLES)
+                        )
+                        for capture_index, value in enumerate(values, start=1):
+                            samples.append((timestamp, value, capture_index))
+
     def _extract_plot_data(self, line):
-        # Extract data for all active series
-        line = line.rstrip('\n\r')
-        for series_name in self.active_series_names:
-            series = next((s for s in self.data_series if s['name'] == series_name), None)
-            if not series:
-                continue
-
-            pattern = series['pattern']
-            glob_pattern = pattern.replace('<N>', '*')
-            if fnmatch.fnmatch(line, glob_pattern):
-                # Build regex: <N> = capture group, * = non-capturing wildcard
-                regex_parts = []
-                j = 0
-                while j < len(pattern):
-                    if pattern[j:j+3] == '<N>':
-                        regex_parts.append(r'(\d+(?:\.\d+)?)')
-                        j += 3
-                    elif pattern[j] == '*':
-                        regex_parts.append('.*?')
-                        j += 1
-                    else:
-                        regex_parts.append(re.escape(pattern[j]))
-                        j += 1
-                regex_pattern = ''.join(regex_parts)
-                match = re.search(regex_pattern, line)
-                if match:
-                    timestamp = time.time()
-                    if series_name not in self.series_data:
-                        self.series_data[series_name] = []
-
-                    for i in range(1, match.lastindex + 1):
-                        try:
-                            value = float(match.group(i))
-                            self.series_data[series_name].append((timestamp, value, i))
-                        except (ValueError, IndexError):
-                            pass
+        self._extract_plot_data_batch([line])
 
     # Modern dark dashboard color palette (matches UI theme)
     COLORS = ['#5B9FD4', '#C05050', '#5FA05F', '#C0A040', '#40A0A0', '#9070B0', '#C07040']
@@ -441,34 +467,15 @@ class RTTViewer:
 
         return fig, ax, canvas_agg, toolbar
 
-    def _smooth_data(self, times, values, n_points=500):
-        if len(times) < 4:
-            return np.array(times), np.array(values)
-        t = np.array(times)
-        v = np.array(values)
-        t_smooth = np.linspace(t[0], t[-1], n_points)
-        v_smooth = np.interp(t_smooth, t, v)
-        return t_smooth, v_smooth
+    def _smooth_data(self, times, values, n_points=2_000):
+        """Bound rendering work without generating artificial samples."""
+        if len(times) <= n_points:
+            return np.asarray(times), np.asarray(values)
+        indices = np.linspace(0, len(times) - 1, n_points, dtype=int)
+        return np.asarray(times)[indices], np.asarray(values)[indices]
 
     def _generate_pattern(self, log_line, number_str):
-        idx = log_line.find(number_str)
-        if idx == -1:
-            return None
-        before = log_line[:idx]
-        after = log_line[idx + len(number_str):]
-
-        def escape_text(s):
-            s = re.escape(s)
-            s = s.replace(r'\ ', ' ')
-            return s
-
-        if not before and not after:
-            return '<N>'
-        if not before:
-            return '<N>' + escape_text(after)
-        if not after:
-            return escape_text(before) + '<N>'
-        return escape_text(before) + '<N>' + escape_text(after)
+        return generate_pattern(log_line, number_str)
 
     def _open_pattern_picker(self):
         import tkinter as tk
@@ -509,6 +516,10 @@ class RTTViewer:
                     pattern = self._generate_pattern(log_line, num_str)
                     dlg['-PICK_PREVIEW-'].update(pattern if pattern else 'Number not found in line')
 
+    def _series_snapshot(self, series_name):
+        with self._series_lock:
+            return list(self.series_data.get(series_name, ()))
+
     def _update_plot(self):
         canvas_elem = self._window['-CANVAS-']
         canvas = canvas_elem.TKCanvas
@@ -537,8 +548,9 @@ class RTTViewer:
         plot_series = [s for s in self.selected_plot_series if s]
         global_start_time = None
         for series_name in plot_series:
-            if series_name in self.series_data and self.series_data[series_name]:
-                t0 = self.series_data[series_name][0][0]
+            data = self._series_snapshot(series_name)
+            if data:
+                t0 = data[0][0]
                 if global_start_time is None or t0 < global_start_time:
                     global_start_time = t0
 
@@ -579,9 +591,9 @@ class RTTViewer:
         all_values = []
 
         for i, series_name in enumerate(plot_series):
-            if series_name in self.series_data and self.series_data[series_name]:
+            data = self._series_snapshot(series_name)
+            if data:
                 has_data = True
-                data = self.series_data[series_name]
                 values = [d[1] for d in data]
                 times = [d[0] - global_start_time for d in data]
                 all_values.extend(values)
@@ -610,8 +622,8 @@ class RTTViewer:
             self.plot_ax.set_ylim(y_min - y_margin, y_max + y_margin)
 
             for i, series_name in enumerate(plot_series):
-                if series_name in self.series_data and self.series_data[series_name]:
-                    data = self.series_data[series_name]
+                data = self._series_snapshot(series_name)
+                if data:
                     values = [d[1] for d in data]
                     times = [d[0] - global_start_time for d in data]
                     color = self.COLORS[i % len(self.COLORS)]
@@ -630,11 +642,11 @@ class RTTViewer:
         has_data = False
 
         for i, series_name in enumerate(plot_series):
-            if series_name not in self.series_data or not self.series_data[series_name]:
+            data = self._series_snapshot(series_name)
+            if not data:
                 continue
 
             has_data = True
-            data = self.series_data[series_name]
             values = [d[1] for d in data]
             times = [d[0] - global_start_time for d in data]
             color = self.COLORS[i % len(self.COLORS)]
@@ -703,6 +715,14 @@ class RTTViewer:
             self.plot_fig.tight_layout(pad=1.5)
             self.plot_canvas_agg.draw()
 
+    def _clear_series_data(self):
+        with self._series_lock:
+            self.series_data = {}
+            self._last_plot_data_lengths = {}
+            self._last_series_values_content = ""
+        self._window['-SERIES_VALUES-'].update('')
+        self._update_plot()
+
     def handle_events(self, event, values):
         retVal = True
         if event == sg.WIN_CLOSED:
@@ -720,11 +740,11 @@ class RTTViewer:
         elif event == '-CONNECT-':
             try:
                 selected_mcu = self._window['-MCU-'].get()
-                self._update_mcu_history(selected_mcu)
                 selected_interface = self._window['-INTERFACE-'].get()
                 self.last_interface = selected_interface
                 self._save_config()
                 if self._rtt_handler.connect(selected_mcu, interface=selected_interface):
+                    self._update_mcu_history(selected_mcu)
                     self._update_gui_status(True)
             except Exception as e:
                 sg.popup_error(str(e))
@@ -732,26 +752,18 @@ class RTTViewer:
             self._rtt_handler.disconnect()
             self._update_gui_status(False)
         elif event == '-CLEAR-':
-            self.log_handler['clear']()
-            self.log_view.clear_log()
-            self.series_data = {}  # Clear all series data
-            self._update_series_values_view()
+            self.log_processing_input_queue.put({'clear': True})
+            self._clear_series_data()
         elif event == '-CLEAR_DATA-':
-            self.series_data = {}
-            self._last_plot_data_lengths = {}
-            self._last_series_values_content = ""
-            self._window['-SERIES_VALUES-'].update('')
-            self._update_plot()
+            self._clear_series_data()
         elif event == '-SAVE-':
             # Open a file save dialog
             save_path = sg.popup_get_file('Save log', save_as=True, no_window=False, default_extension='txt')
             if save_path:
                 try:
-                    # Retrieve raw log lines from the log_controller module
-                    raw_lines = getattr(log_controller, 'old_raw_log_lines', [])
-                    with open(save_path, 'w', encoding='utf-8') as f:
-                        for line, _ in raw_lines:
-                            f.write(line + '\n')
+                    raw_lines = self.log_handler['raw_lines']()
+                    with open(save_path, 'w', encoding='utf-8') as log_file:
+                        log_file.writelines(line + '\n' for line in raw_lines)
                 except Exception as e:
                     sg.popup_error(f'Failed to save log: {e}')
         elif event == '-FILTER-':
@@ -770,7 +782,6 @@ class RTTViewer:
             idx = int(event.split('_')[-1].rstrip('-')) - 1
             selected = values[event]
             self.selected_plot_series[idx] = '' if selected == '—' else selected
-            self.active_series_names = [s for s in self.selected_plot_series if s]
             self._last_plot_data_lengths = {}
             self._update_plot()
         elif event == '-SEPARATE_Y_AXES-':
@@ -784,39 +795,60 @@ class RTTViewer:
                 if any(s['name'] == name for s in self.data_series):
                     sg.popup_error('A series with this name already exists!')
                 else:
-                    self.data_series.append({'name': name, 'pattern': pattern})
-                    # Auto-activate the new series
-                    self.active_series_names = [s['name'] for s in self.data_series]
-                    self._update_series_ui()
-                    self._window['-ACTIVE_SERIES-'].update(set_to_index=list(range(len(self.data_series))))
-                    self.selected_series_for_view = name
-                    self._save_config()
-                    # Clear input fields
-                    self._window['-SERIES_NAME-'].update('')
-                    self._window['-SERIES_PATTERN-'].update('')
+                    try:
+                        compiled = compile_pattern(pattern)
+                    except (ValueError, re.error) as error:
+                        sg.popup_error(str(error))
+                    else:
+                        with self._series_lock:
+                            self.data_series.append({'name': name, 'pattern': pattern})
+                            self._series_patterns[name] = compiled
+                            self.active_series_names.append(name)
+                        self._update_series_ui()
+                        self._window['-ACTIVE_SERIES-'].update(
+                            set_to_index=[len(self.active_series_names) - 1]
+                        )
+                        self.selected_series_for_view = name
+                        self._save_config()
+                        self._window['-SERIES_NAME-'].update('')
+                        self._window['-SERIES_PATTERN-'].update('')
             else:
                 sg.popup_error('Please enter both a name and a pattern!')
         elif event == '-UPDATE_SERIES-':
             name = values['-SERIES_NAME-'].strip()
             pattern = values['-SERIES_PATTERN-'].strip()
             if name and pattern and self.selected_series_for_view:
-                # Find the series and update it
                 series = next((s for s in self.data_series if s['name'] == self.selected_series_for_view), None)
-                if series:
-                    old_name = series['name']
-                    series['name'] = name
-                    series['pattern'] = pattern
-                    # Update active series names if the series was active
-                    if old_name in self.active_series_names:
-                        self.active_series_names[self.active_series_names.index(old_name)] = name
-                    # Update stored data key
-                    if old_name in self.series_data:
-                        self.series_data[name] = self.series_data.pop(old_name)
-                    self._update_series_ui()
-                    self._save_config()
-                    self._window['-SERIES_NAME-'].update('')
-                    self._window['-SERIES_PATTERN-'].update('')
-                    self.selected_series_for_view = ''
+                duplicate = any(s['name'] == name for s in self.data_series if s is not series)
+                if duplicate:
+                    sg.popup_error('A series with this name already exists!')
+                elif series:
+                    try:
+                        compiled = compile_pattern(pattern)
+                    except (ValueError, re.error) as error:
+                        sg.popup_error(str(error))
+                    else:
+                        with self._series_lock:
+                            old_name = series['name']
+                            series['name'] = name
+                            series['pattern'] = pattern
+                            del self._series_patterns[old_name]
+                            self._series_patterns[name] = compiled
+                            if old_name in self.active_series_names:
+                                self.active_series_names[self.active_series_names.index(old_name)] = name
+                            if old_name in self.series_data:
+                                self.series_data[name] = self.series_data.pop(old_name)
+                            self.selected_plot_series = [name if item == old_name else item
+                                                        for item in self.selected_plot_series]
+                            self.selected_series_for_view = name
+                        self._update_series_ui()
+                        for index, selected in enumerate(self.selected_plot_series, start=1):
+                            self._window[f'-PLOT_SERIES_{index}-'].update(value=selected or '—')
+                        self._save_config()
+                        self._window['-SERIES_NAME-'].update('')
+                        self._window['-SERIES_PATTERN-'].update('')
+                        self._last_plot_data_lengths = {}
+                        self._update_plot()
                 else:
                     sg.popup_error('Series not found!')
             else:
@@ -825,13 +857,22 @@ class RTTViewer:
             selected_indices = self._window['-SERIES_LIST-'].get_indexes()
             if selected_indices:
                 index = selected_indices[0]
-                removed_series = self.data_series.pop(index)
-                # Remove from active series if present
-                if removed_series['name'] in self.active_series_names:
-                    self.active_series_names.remove(removed_series['name'])
-                # Remove stored data for this series
-                if removed_series['name'] in self.series_data:
-                    del self.series_data[removed_series['name']]
+                with self._series_lock:
+                    removed_series = self.data_series.pop(index)
+                    removed_name = removed_series['name']
+                    if removed_name in self.active_series_names:
+                        self.active_series_names.remove(removed_name)
+                    self.series_data.pop(removed_name, None)
+                    self._series_patterns.pop(removed_name, None)
+                    self.selected_plot_series = ['' if item == removed_name else item
+                                                 for item in self.selected_plot_series]
+                    if self.selected_series_for_view == removed_name:
+                        self.selected_series_for_view = ''
+                for index, selected in enumerate(self.selected_plot_series, start=1):
+                    self._window[f'-PLOT_SERIES_{index}-'].update(value=selected or '—')
+                self._last_plot_data_lengths = {}
+                self._update_series_values_view()
+                self._update_plot()
                 if self.active_series_names:
                     active_indices = [i for i, s in enumerate(self.data_series) if s['name'] in self.active_series_names]
                     self._update_series_ui()
@@ -881,15 +922,17 @@ class RTTViewer:
             selected_indices = self._window['-SERIES_LIST-'].get_indexes()
             if selected_indices:
                 name = self.data_series[selected_indices[0]]['name']
-                if name not in self.active_series_names:
-                    self.active_series_names.append(name)
-                    self._update_series_ui()
+                with self._series_lock:
+                    if name not in self.active_series_names:
+                        self.active_series_names.append(name)
+                self._update_series_ui()
         elif event == '-DEACTIVATE_SERIES-':
             selected_indices = self._window['-ACTIVE_SERIES-'].get_indexes()
             if selected_indices:
-                for idx in sorted(selected_indices, reverse=True):
-                    if idx < len(self.active_series_names):
-                        self.active_series_names.pop(idx)
+                with self._series_lock:
+                    for idx in sorted(selected_indices, reverse=True):
+                        if idx < len(self.active_series_names):
+                            self.active_series_names.pop(idx)
                 self._update_series_ui()
         elif event == '-SERIES_LIST-':
             # When clicking on a series in the defined list, load its data for editing
@@ -926,7 +969,7 @@ class RTTViewer:
             self._last_series_values_content = ""
             return
 
-        data = self.series_data[self.selected_series_for_view]
+        data = self._series_snapshot(self.selected_series_for_view)
         if not data:
             if self._last_series_values_content != 'No recorded values yet.':
                 self._window['-SERIES_VALUES-'].update('No recorded values yet.')
@@ -935,7 +978,10 @@ class RTTViewer:
 
         # Format the data for display
         lines = [f"Series: {self.selected_series_for_view}"]
-        lines.append(f"Total values: {len(data)}")
+        lines.append(f"Retained values: {len(data)} (maximum {MAX_SERIES_SAMPLES})")
+        if len(data) > MAX_SERIES_VALUES_SHOWN:
+            lines.append(f"Showing latest {MAX_SERIES_VALUES_SHOWN} values")
+            data = data[-MAX_SERIES_VALUES_SHOWN:]
         lines.append("-" * 50)
         lines.append(f"{'Timestamp':<20} {'Value':<15}")
         lines.append("-" * 50)
@@ -954,9 +1000,12 @@ class RTTViewer:
             self._last_series_values_content = content
 
     def run(self):
-        # Start log processing thread
-        processing_thread = threading.Thread(target=self._log_processing_thread, daemon=True)
-        processing_thread.start()
+        self._processing_thread = threading.Thread(
+            target=self._log_processing_thread,
+            name='log-processing',
+            daemon=True,
+        )
+        self._processing_thread.start()
 
         try:
             # GUI event loop
@@ -975,10 +1024,7 @@ class RTTViewer:
                     self.mcu_filter_string
                 )
                 if "mcu_string" in input_update:
-                    # Check MCU filter
-                    applied_mcu_filter_string = input_update["mcu_string"]
-                    if applied_mcu_filter_string:
-                        self._filter_mcu_list(applied_mcu_filter_string)
+                    self._filter_mcu_list(input_update["mcu_string"])
 
                 # Handle log processing on input changes
                 if input_update != {}:
@@ -996,20 +1042,34 @@ class RTTViewer:
 
                        # Update plot if a series is selected and data changed
                     plot_series = [s for s in self.selected_plot_series if s]
-                    if plot_series:
-                        for series_name in plot_series:
-                            if series_name in self.series_data:
-                                current_len = len(self.series_data[series_name])
-                                last_len = self._last_plot_data_lengths.get(series_name, 0)
-                                if current_len != last_len:
-                                    self._last_plot_data_lengths[series_name] = current_len
-                                    self._update_plot()
-                                    break
+                    plot_interval = PLOT_UPDATE_TIME_INTERVAL_ms / 1000.0
+                    if plot_series and current_time - self._last_plot_refresh_time >= plot_interval:
+                        data_changed = False
+                        with self._series_lock:
+                            for series_name in plot_series:
+                                samples = self.series_data.get(series_name)
+                                marker = samples[-1][0] if samples else 0
+                                if marker != self._last_plot_data_lengths.get(series_name, 0):
+                                    self._last_plot_data_lengths[series_name] = marker
+                                    data_changed = True
+                        if data_changed:
+                            self._last_plot_refresh_time = current_time
+                            self._update_plot()
+
+                if self._gui_connected and not self._rtt_handler.is_connected:
+                    # Reader failures must not leave a stale green status dot.
+                    self._update_gui_status(False)
 
         finally:
+            # Keep consuming input while the RTT reader stops; a bounded queue
+            # could otherwise leave that reader blocked in put() during join.
+            self._rtt_handler.disconnect()
+            self._stop_processing.set()
+            if self._processing_thread and self._processing_thread.is_alive():
+                self._processing_thread.join(timeout=2)
+            self._save_config()
             if self.plot_fig:
                 plt.close(self.plot_fig)
-            self._rtt_handler.disconnect()
             self._window.close()
 
 

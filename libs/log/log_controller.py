@@ -1,234 +1,134 @@
-import datetime
-import time
-import traceback
+"""Per-session log filtering, highlighting, pausing, and retention."""
 
-# Global variables to track the last log filter and highlight change times
-last_filter_change_time = 0
-last_highlight_change_time = 0
-last_log_gui_filter_update_date = datetime.datetime.now()
-old_raw_log_lines = []
-old_filtered_lines = []
-old_lines_after_pausing = []
+from collections import deque
+import threading
 
 GUI_MINIMUM_REFRESH_INTERVAL_s = 0.5
+DEFAULT_MAX_LOG_LINES = 100_000
+
+
+class LogProcessor:
+    """Thread-safe log state with O(1) appends and batch processing."""
+
+    def __init__(self, max_lines=DEFAULT_MAX_LOG_LINES):
+        self.max_lines = max_lines
+        self._raw_lines = deque(maxlen=max_lines)
+        self._filtered_lines = deque(maxlen=max_lines)
+        self._paused_lines = None
+        self._paused = False
+        self._filter = ""
+        self._highlight = ""
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _matches_filter(line, filter_string):
+        return not filter_string or filter_string in line.lower()
+
+    @staticmethod
+    def _highlight_lines(lines, highlight_string):
+        highlight_string = highlight_string.lower()
+        return [
+            (line, bool(highlight_string and highlight_string in line.lower()))
+            for line, _ in lines
+        ]
+
+    def _visible_source(self):
+        return self._paused_lines if self._paused else self._raw_lines
+
+    def process_batch(self, lines=(), filter_string=None, highlight_string=None,
+                      pause_string=None, clear=False):
+        """Process a batch and return one display update.
+
+        Filter/highlight/pause commands apply to the complete batch. This is
+        intentional: GUI commands are queued in order, and batching avoids the
+        former O(n^2) behavior of re-copying the log for every incoming line.
+        """
+        with self._lock:
+            if clear:
+                self._raw_lines.clear()
+                self._filtered_lines.clear()
+                self._paused_lines = [] if self._paused else None
+                return {"highlighted_text_list": [], "append": False}
+
+            previous_paused = self._paused
+            filter_changed = filter_string is not None and filter_string != self._filter
+            highlight_changed = highlight_string is not None and highlight_string != self._highlight
+
+            if filter_string is not None:
+                self._filter = filter_string
+            if highlight_string is not None:
+                self._highlight = highlight_string
+            if pause_string is not None:
+                self._paused = pause_string == "Unpause"
+
+            pause_changed = previous_paused != self._paused
+            if pause_changed and self._paused:
+                # Freeze exactly what was visible before this batch arrived.
+                self._paused_lines = list(self._raw_lines)
+            elif pause_changed:
+                self._paused_lines = None
+
+            new_lines = []
+            for text in lines:
+                # Batches normally contain complete lines, but split() also
+                # supports controllers and demos supplying multi-line strings.
+                new_lines.extend((line, False) for line in text.splitlines() if line)
+
+            if new_lines:
+                self._raw_lines.extend(new_lines)
+
+            reprint = clear or pause_changed or filter_changed or highlight_changed
+            if reprint:
+                source = self._visible_source()
+                filter_lower = self._filter.lower()
+                filtered = deque(
+                    (item for item in source
+                     if self._matches_filter(item[0], filter_lower)),
+                    maxlen=self.max_lines,
+                )
+                self._filtered_lines = filtered
+                return {
+                    "highlighted_text_list": self._highlight_lines(filtered, self._highlight),
+                    "append": False,
+                }
+
+            if self._paused or not new_lines:
+                return {"highlighted_text_list": [], "append": True}
+
+            filter_lower = self._filter.lower()
+            new_filtered = [
+                item for item in new_lines
+                if self._matches_filter(item[0], filter_lower)
+            ]
+            self._filtered_lines.extend(new_filtered)
+            return {
+                "highlighted_text_list": self._highlight_lines(new_filtered, self._highlight),
+                "append": True,
+            }
+
+    def process(self, new_text="", filter_string=None, highlight_string=None,
+                pause_string=None):
+        return self.process_batch(
+            [new_text] if new_text else [],
+            filter_string=filter_string,
+            highlight_string=highlight_string,
+            pause_string=pause_string,
+        )
+
+    def clear(self):
+        return self.process_batch(clear=True)
+
+    def raw_lines(self):
+        with self._lock:
+            return [line for line, _ in self._raw_lines]
+
 
 def create_log_processor_and_displayer(log_view):
-    """
-    Create the log processor and displayer by providing the widgets
-    Returns a dict with "process" and 'display' functions
-    """
-    # Store previous data for comparison
-    old_filter_string = ""
-    last_applied_filter_string = ""
-    old_highlight_string = ""
-    last_applied_highlight_string = ""
-    old_pause_text_state = False
-    active_pause_string = ""
-    active_filter_string = ""
-    active_highlight_string = ""
-
-    def _parse_new_text(new_text):
-        pass
-
-    def _apply_text_filter(filter_str, unfiltered_content):
-        """
-        Text log filter function
-        """
-        if not filter_str:
-            return unfiltered_content.copy()
-
-        filtered_lines = []
-        filter_str_lower = filter_str.lower()
-        for line_tuple in unfiltered_content:
-            line = line_tuple[0]
-            if filter_str_lower in line.lower():
-                filtered_lines.append(line_tuple)
-        return filtered_lines
-
-    def _handle_pausing(raw_log_lines, new_lines, pause_text_state):
-        """
-        Handle freezing of log text
-        """
-        nonlocal old_pause_text_state
-        global old_lines_after_pausing
-        if pause_text_state != old_pause_text_state:
-            ### Pause state changed
-            if pause_text_state == False:
-                # Pause released
-                new_lines_f = [tuple(line) for line in raw_log_lines[len(old_lines_after_pausing):]]
-                old_lines_after_pausing = raw_log_lines[:len(old_lines_after_pausing)]
-                old_pause_text_state = False
-            else:
-                # Pause pressed
-                old_lines_after_pausing = raw_log_lines.copy()
-                old_pause_text_state = True
-                old_lines_after_pausing = raw_log_lines.copy()
-                new_lines_f = new_lines.copy()
-        else:
-            ### Pause state stays the same
-            if pause_text_state == False:
-                # log not paused
-                old_lines_after_pausing = raw_log_lines.copy()
-                new_lines_f = new_lines.copy()
-            else:
-                # pause ongoing
-                old_lines_after_pausing = old_lines_after_pausing.copy()
-                new_lines_f = []
-        return old_lines_after_pausing, new_lines_f
-
-    def _handle_filtering(old_log_lines, new_log_lines, old_filtered_lines, filter_string):
-        """
-        Handle filtering of log text
-        """
-        nonlocal old_filter_string, last_applied_filter_string
-        global last_filter_change_time
-
-        filter_reprint = False
-        if last_applied_filter_string != filter_string:
-            # change filter string apply timeout expired
-            last_applied_filter_string = filter_string
-            new_filtered_lines = _apply_text_filter(last_applied_filter_string, old_log_lines + new_log_lines)
-            old_filtered_lines = []
-            filter_reprint = True
-        else:
-            # filter string did not change
-            if new_log_lines != []:
-                new_filtered_lines = _apply_text_filter(last_applied_filter_string, new_log_lines)
-                old_filtered_lines = old_filtered_lines.copy()
-            else:
-                new_filtered_lines = []
-                old_filtered_lines = old_filtered_lines.copy()
-
-        return new_filtered_lines, old_filtered_lines, filter_reprint
-
-    def _clear_log_text():
-        global old_lines_after_pausing
-        filtered_text = []
-        old_lines_after_pausing = []
-        return filtered_text
-
-    def _create_highlighted_text_list(highlight_string, text_to_highlight):
-        """
-        Get highlighted text list
-        """
-        if highlight_string == "":
-            return [(line[0], False) for line in text_to_highlight]
-        else:
-            highlighted_list = []
-            for line in text_to_highlight:
-                line_text = line[0]
-                highlighted = highlight_string.lower() in line_text.lower()
-                highlighted_list.append((line_text, highlighted))
-            return highlighted_list
-
-    def _assemble_changed_highlighted_list(old_log_lines, new_log_lines, applied_highlight_string, highlight_string_changed):
-        if old_log_lines == []:
-            if new_log_lines == []:
-                # no filtered log messages left
-                highlighted_list = []
-            else:
-                # only new filtered log messages
-                highlighted_list = _create_highlighted_text_list(applied_highlight_string, new_log_lines)
-        else:
-            if new_log_lines == []:
-                # old filtered messages but no new filtered messages
-                if highlight_string_changed == True:
-                    highlighted_list = _create_highlighted_text_list(applied_highlight_string, old_log_lines)
-                else:
-                    highlighted_list = old_log_lines
-            else:
-                # old filtered messages and new filtered messages
-                if highlight_string_changed == True:
-                    highlighted_list = _create_highlighted_text_list(applied_highlight_string, old_log_lines + new_log_lines)
-                else:
-                    highlighted_list =  old_log_lines +_create_highlighted_text_list(applied_highlight_string, new_log_lines)
-        return highlighted_list
-
-    def _highlight_text(highlight_string, old_log_lines, new_log_lines):
-        """
-        Highlight matching text in the log and determine append mode
-        """
-        # access variables of outer scopes
-        nonlocal old_highlight_string, last_applied_highlight_string
-        global last_highlight_change_time
-
-        # init variables
-        highlighted_list = []
-        append = True
-
-        if last_applied_highlight_string != highlight_string:
-            # change timer expired for new highlight string
-            last_applied_highlight_string = highlight_string
-            highlighted_list = _assemble_changed_highlighted_list(old_log_lines, new_log_lines, last_applied_highlight_string, True)
-            append = False
-        elif new_log_lines != []:
-            # old highlight string, new lines added, highlight them
-            highlighted_list = _assemble_changed_highlighted_list([], new_log_lines, last_applied_highlight_string, False)
-            append = True
-        else:
-            # old highlight string, no change
-            pass
-
-        return highlighted_list, append
-
-    def process_log_text(new_text = "", filter_string = None, highlight_string = None, pause_string = None):
-        """
-        Process new log text and return update info
-        """
-        global old_raw_log_lines, old_filtered_lines, last_log_gui_filter_update_date
-        nonlocal active_pause_string, active_filter_string, active_highlight_string
-
-        # parse input parameter
-        if filter_string != None:
-            active_filter_string = filter_string
-        if highlight_string != None:
-            active_highlight_string = highlight_string
-        if pause_string != None:
-            active_pause_string = pause_string
-
-        # add new text lines to raw log
-        new_lines = [(line, False) for line in new_text.split('\n') if line]
-
-        # handle pausing
-        current_pause_state = True if active_pause_string == "Unpause" else False
-        old_lines_after_pausing, new_lines_after_pausing = _handle_pausing(old_raw_log_lines, new_lines, current_pause_state)
-
-        # filter text with filter string
-        new_filtered_lines, old_filtered_lines, filter_reprint = _handle_filtering(old_lines_after_pausing, new_lines_after_pausing, old_filtered_lines, active_filter_string)
-
-        # add highlighting information with highlight string
-        highlighted_text_list, append = _highlight_text(active_highlight_string, old_filtered_lines, new_filtered_lines)
-
-        # determine final append
-        append = False if filter_reprint == True else append
-
-        # update state
-        old_raw_log_lines = old_raw_log_lines.copy() + new_lines
-        old_filtered_lines = old_filtered_lines.copy() + new_filtered_lines
-        last_log_gui_filter_update_date = datetime.datetime.now()
-
-        return {
-            "highlighted_text_list": highlighted_text_list,
-            "append": append,
-        }
-
-    def clear_log():
-        global old_raw_log_lines, old_filtered_lines, old_lines_after_pausing
-        old_raw_log_lines = []
-        old_filtered_lines = []
-        old_lines_after_pausing = []
-        log_view.update_log("", append=False)
-
+    """Create an isolated processor for one viewer session."""
+    processor = LogProcessor()
     return {
-        "process": process_log_text,
-        "clear": clear_log
+        "process": processor.process,
+        "process_batch": processor.process_batch,
+        "clear": processor.clear,
+        "raw_lines": processor.raw_lines,
     }
-
-def get_last_log_gui_filter_update_date():
-    return last_log_gui_filter_update_date
-
-def clear_log_data():
-    global old_raw_log_lines, old_filtered_lines, old_lines_after_pausing
-    old_raw_log_lines = []
-    old_filtered_lines = []
-    old_lines_after_pausing = []

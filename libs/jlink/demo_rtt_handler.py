@@ -27,6 +27,7 @@ class DemoRTTHandler(RTTHandlerInterface):
             bool: Always returns True in demo mode
         """
         # Start the demo thread when connect is called
+        self._connected = True
         self._start_demo_thread()
         return True
 

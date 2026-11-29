@@ -10,8 +10,10 @@ COLOR_BLACK = 'black'
 COLOR_LIGHT_GREY = "LightGray"
 
 class LogView:
-    def __init__(self, log_widget, filter_widget, highlight_widget, pause_button, window):
+    def __init__(self, log_widget, filter_widget, highlight_widget, pause_button, window,
+                 max_display_lines=20_000):
         self.window = window
+        self.max_display_lines = max_display_lines
         # store widgets
         self.log_widget = log_widget
         self.filter_input_widget = filter_widget
@@ -47,28 +49,29 @@ class LogView:
         if not highlighted_text_list:
             return
 
-        # Get start position before insertion
-        start_index = "0.0" #self.log_widget.Widget.index(tk.END)
-
-        # Build single string and tag ranges
-        full_text = ""
+        # Build the complete insertion in one pass and update Tk only once.
+        text_parts = []
         tag_ranges = []
         for text, highlighted in highlighted_text_list:
-            line_text = text + '\n'
-            full_text += line_text
+            text_parts.append(text + '\n')
             if highlighted:
                 start = f"{self.current_line_no}.0"
-                end = f"{self.current_line_no}.0 lineend" #f"{start}+{len(text)}c"
-                tag_ranges.append((start, end))
+                tag_ranges.append((start, f"{start} lineend"))
             self.current_line_no += 1
 
-        # Bulk insert and apply tags
-        self.log_widget.Widget.insert(tk.END, full_text)
+        widget = self.log_widget.Widget
+        widget.insert(tk.END, ''.join(text_parts))
         for start, end in tag_ranges:
-            self.log_widget.Widget.tag_add("highlight", start, end)
+            widget.tag_add("highlight", start, end)
 
-        # Scroll only once
-        self.log_widget.Widget.see(tk.END)
+        # Keep Tk rendering bounded during long/high-rate acquisitions.
+        line_count = int(widget.index('end-1c').split('.')[0])
+        if line_count > self.max_display_lines:
+            delete_through = line_count - self.max_display_lines
+            widget.delete('1.0', f'{delete_through + 1}.0')
+            self.current_line_no -= delete_through
+
+        widget.see(tk.END)
 
     def update_log(self, text, append):
         self.log_widget.update(text, append=append)

@@ -43,9 +43,9 @@ docs/
    .venv\Scripts\activate     # Windows
    ```
 
-2. Install dependencies:
+2. Install application and test dependencies:
    ```bash
-   pip install -r requirements.txt
+   pip install -r requirements-dev.txt
    ```
 
 3. Run the application:
@@ -68,10 +68,16 @@ Run the test suite:
 python -m pytest tests/ -v
 ```
 
-Tests cover:
-- Config file loading and saving
-- Demo mode initialization and MCU list
-- GUI event handling
+The default test suite is headless and covers:
+- Atomic config file loading and saving, including legacy formats
+- Incremental RTT decoding and connection lifecycle with mocked J-Link
+- Batched log processing, filtering, pausing, and bounded retention
+- Data-series pattern generation and numeric extraction
+
+The original GUI/J-Link integration smoke tests require Tk, a display, and J-Link. Run them explicitly with:
+```bash
+RTT_GUI_RUN_GUI_TESTS=1 python -m pytest tests/test_main_functionality.py -v
+```
 
 ## Building Executables
 
@@ -94,19 +100,18 @@ pyinstaller rtt_python_gui.spec
 The executable will be created in the `dist/` directory.
 
 The spec file handles:
-- Collecting matplotlib data files (fonts, matplotlibrc) via `collect_data_files`
 - Bundling `debug/demo_log.txt` for demo mode
-- Explicit hidden imports for matplotlib C extensions and PIL
-- Excluding unused packages (Qt, Wx, GTK, scipy, pandas)
+- Explicitly including `PIL._tkinter_finder` as a hidden import
+- Excluding unused Qt bindings
 - Stripping debug symbols (`strip=True`) and UPX compression (`upx=True`) to reduce size
+- Relying on PyInstaller's built-in matplotlib hooks for backend modules and data files
 
 ### How It Works
 
 **PyInstaller spec (`rtt_python_gui.spec`):**
-- `collect_data_files('matplotlib', include_py_files=False)` — collects only matplotlib data files (fonts, config)
 - `datas=[('debug/demo_log.txt', 'debug')]` — bundles the demo log file inside the executable
-- `hiddenimports` — includes matplotlib C extensions and `PIL._tkinter_finder` that PyInstaller can't auto-detect
-- `excludes` — removes unused packages to reduce binary size
+- `hiddenimports` — includes `PIL._tkinter_finder`, which PyInstaller doesn't auto-detect
+- `excludes` — removes unused Qt bindings to reduce binary size
 
 **Demo handler path resolution (`libs/jlink/demo_rtt_handler.py`):**
 When frozen, PyInstaller extracts bundled files to a temporary directory accessible via `sys._MEIPASS`. The demo handler checks for this:
@@ -131,7 +136,7 @@ Make sure you're using the spec file (`pyinstaller rtt_python_gui.spec`) rather 
 The demo log file must be bundled via the `datas` entry in the spec file. Rebuild with the spec file.
 
 **Matplotlib charts not rendering**
-If charts appear blank or throw errors in the frozen binary, ensure `collect_data_files('matplotlib')` is present in the spec file and the hidden imports include `matplotlib.backends.backend_tkagg`.
+If charts appear blank or throw errors in the frozen binary, first rebuild with the provided spec file. PyInstaller's matplotlib hooks normally collect the Tk backend and data files; explicitly add `matplotlib.backends.backend_tkagg` to `hiddenimports` if your PyInstaller version misses it.
 
 **Large executable size**
 Matplotlib, numpy, and PIL are large libraries (~30-40MB combined). The spec file excludes unused backends and modules. To reduce further:

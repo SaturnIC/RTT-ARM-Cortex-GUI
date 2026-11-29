@@ -49,6 +49,8 @@ so this project may also serve as a practical guide for leveraging `pylink` for 
 - **Real-time plotting** — plot up to 3 data series simultaneously with modern dark charts
 - **Activate/Deactivate** series independently
 - **Pause/Resume** log display
+- **High-throughput batching** for RTT acquisition and log rendering
+- **Bounded retention** for logs and captured samples during long sessions
 - **Save logs** to file
 - **MCU history** — remembers recently used MCUs
 - **Config persistence** — MCU history, interface selection, and data series are saved automatically
@@ -131,7 +133,7 @@ Define named data series that extract numeric values from log lines using patter
 
 **Defining a series:**
 1. Enter a **Name** for the series.
-2. Define a **Pattern** — use `<N>` to capture a number and `*` to match any text.
+2. Define a **Pattern** — use `<N>` to capture a signed integer/decimal/scientific number and `*` to match any text.
 3. Click **Add** to create the series.
 
 **Pattern examples:**
