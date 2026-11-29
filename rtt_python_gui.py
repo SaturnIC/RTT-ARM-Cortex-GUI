@@ -265,6 +265,7 @@ class RTTViewer:
         state_style = {
             'connected': ('Connected', '#5FA05F'),
             'connecting': ('Connecting...', '#D4A574'),
+            'disconnecting': ('Disconnecting...', '#D4A574'),
             'disconnected': ('Disconnected', MUTED),
         }
         state_label, state_color = state_style[state]
@@ -297,6 +298,12 @@ class RTTViewer:
         else:
             self._connection_control_queue.put({'connect_error': 'Connection was not established.'})
 
+    def _disconnect_in_background(self):
+        try:
+            self._rtt_handler.disconnect()
+        finally:
+            self._connection_control_queue.put({'disconnected': True})
+
     def _poll_connection_control_queue(self):
         while True:
             try:
@@ -314,6 +321,9 @@ class RTTViewer:
                     if connection_info.get(key)
                 )
                 self._set_connection_state('connected')
+            elif message.get('disconnected'):
+                self._connection_details_text = ''
+                self._set_connection_state('disconnected')
             elif 'connect_error' in message:
                 self._set_connection_state('disconnected')
                 sg.popup_error(message['connect_error'])
@@ -896,8 +906,12 @@ class RTTViewer:
             except Exception as e:
                 sg.popup_error(str(e))
         elif event == '-DISCONNECT-':
-            self._rtt_handler.disconnect()
-            self._update_gui_status(False)
+            self._set_connection_state('disconnecting')
+            threading.Thread(
+                target=self._disconnect_in_background,
+                name='jlink-disconnect',
+                daemon=True,
+            ).start()
         elif event == '-CLEAR-':
             self.log_processing_input_queue.put({'clear': True})
             self._clear_series_data()
