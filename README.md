@@ -152,6 +152,9 @@ Select a series in "Defined Series" and click **Activate** to start capturing da
 **Clear Data:**
 Click **Clear Data** next to "Recorded Values" to clear all captured values.
 
+**Export CSV:**
+Click **Export CSV** to save all retained series samples with timestamps and capture indices for analysis in a spreadsheet or data tool.
+
 ### Plot Tab
 Select up to 3 data series from the dropdowns to plot them in real-time. All series share the same time origin. The chart features:
 - Smooth line interpolation

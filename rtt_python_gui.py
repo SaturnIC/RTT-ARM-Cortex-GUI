@@ -1,3 +1,4 @@
+import csv
 import FreeSimpleGUI as sg
 import os
 import time
@@ -150,6 +151,7 @@ class RTTViewer:
             [sg.HorizontalSeparator()],
             [sg.Text('Recorded Values', font=FONT_BOLD, text_color=SERIES),
              sg.Push(),
+             sg.Button('Export CSV', key='-EXPORT_CSV-', font=FONT, button_color=(BTN_TEXT, SURFACE)),
              sg.Button('Clear Data', key='-CLEAR_DATA-', font=FONT, button_color=(DANGER, SURFACE))],
             [sg.Multiline(size=(70, 10), key='-SERIES_VALUES-', expand_x=True, font=FONT_MONO_SM, disabled=True)]
         ], expand_x=True, expand_y=True, pad=(0, (4, 0)))]]
@@ -715,6 +717,45 @@ class RTTViewer:
             self.plot_fig.tight_layout(pad=1.5)
             self.plot_canvas_agg.draw()
 
+    def _export_series_csv(self):
+        """Export retained series samples to an analysis-friendly CSV file."""
+        with self._series_lock:
+            series_snapshot = {
+                name: list(samples)
+                for name, samples in self.series_data.items()
+                if samples
+            }
+
+        if not series_snapshot:
+            sg.popup('No recorded series values to export.', title='Export CSV')
+            return
+
+        save_path = sg.popup_get_file(
+            'Export data series', save_as=True, no_window=False,
+            default_extension='csv', initial_folder=os.getcwd(),
+            file_types=(('CSV files', '*.csv'),),
+        )
+        if not save_path:
+            return
+
+        try:
+            with open(save_path, 'w', encoding='utf-8', newline='') as csv_file:
+                writer = csv.writer(csv_file)
+                writer.writerow(['series', 'capture_index', 'timestamp_s',
+                                 'relative_time_s', 'value'])
+                for series_name, samples in series_snapshot.items():
+                    start_time = samples[0][0]
+                    for timestamp, value, capture_index in samples:
+                        writer.writerow([
+                            series_name,
+                            capture_index,
+                            f'{timestamp:.6f}',
+                            f'{timestamp - start_time:.6f}',
+                            value,
+                        ])
+        except OSError as error:
+            sg.popup_error(f'Failed to export CSV: {error}')
+
     def _clear_series_data(self):
         with self._series_lock:
             self.series_data = {}
@@ -754,6 +795,8 @@ class RTTViewer:
         elif event == '-CLEAR-':
             self.log_processing_input_queue.put({'clear': True})
             self._clear_series_data()
+        elif event == '-EXPORT_CSV-':
+            self._export_series_csv()
         elif event == '-CLEAR_DATA-':
             self._clear_series_data()
         elif event == '-SAVE-':
