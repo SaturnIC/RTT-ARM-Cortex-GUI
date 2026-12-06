@@ -86,7 +86,7 @@ QFrame#RaisedPanel {{
     border-left-color: #6A6A6A;
     border-right-color: #151515;
     border-bottom-color: #0A0A0A;
-    border-radius: 5px;
+    border-radius: 0px;
     padding: 5px;
 }}
 QGroupBox {{
@@ -97,7 +97,7 @@ QGroupBox {{
     border-left-color: #6C6C6C;
     border-right-color: #151515;
     border-bottom-color: #0A0A0A;
-    border-radius: 5px;
+    border-radius: 0px;
     margin-top: 13px;
     padding: 10px 7px 7px 7px;
     font-weight: bold;
@@ -119,7 +119,7 @@ QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QListWidget {{
     border-left-color: #0D0D0D;
     border-right-color: #737373;
     border-bottom-color: #7B7B7B;
-    border-radius: 3px;
+    border-radius: 0px;
     padding: 4px 6px;
     selection-background-color: {ACCENT};
     selection-color: #FFFFFF;
@@ -135,8 +135,8 @@ QComboBox::drop-down {{
     subcontrol-position: top right;
     width: 20px;
     border-left: 1px solid #171717;
-    border-top-right-radius: 3px;
-    border-bottom-right-radius: 3px;
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
     background-color: #2B2B2B;
 }}
 QComboBox::down-arrow {{
@@ -148,7 +148,7 @@ QComboBox::down-arrow {{
 }}
 QListWidget::item {{
     padding: 3px 4px;
-    border-radius: 2px;
+    border-radius: 0px;
 }}
 QListWidget::item:selected {{
     background-color: {ACCENT};
@@ -163,7 +163,7 @@ QPushButton {{
     border-left-color: #727272;
     border-right-color: #171717;
     border-bottom-color: #0B0B0B;
-    border-radius: 4px;
+    border-radius: 0px;
     padding: 6px 12px;
     min-height: 20px;
     font-weight: bold;
@@ -201,7 +201,7 @@ QTabWidget::pane {{
     border-left-color: #4D4D4D;
     border-right-color: #191919;
     border-bottom-color: #151515;
-    border-radius: 4px;
+    border-radius: 0px;
     top: -1px;
 }}
 QTabBar::tab {{
@@ -213,8 +213,8 @@ QTabBar::tab {{
     border-left-color: #4E4E4E;
     border-right-color: #1A1A1A;
     border-bottom-color: #222222;
-    border-top-left-radius: 4px;
-    border-top-right-radius: 4px;
+    border-top-left-radius: 0px;
+    border-top-right-radius: 0px;
     padding: 7px 18px;
     margin-right: 2px;
 }}
@@ -240,7 +240,7 @@ QScrollBar::handle:vertical {{
     border: 1px solid #161616;
     border-top-color: #686868;
     border-left-color: #606060;
-    border-radius: 3px;
+    border-radius: 0px;
 }}
 QScrollBar:horizontal {{
     background: #202020;
@@ -256,7 +256,7 @@ QScrollBar::handle:horizontal {{
     border: 1px solid #161616;
     border-top-color: #686868;
     border-left-color: #606060;
-    border-radius: 3px;
+    border-radius: 0px;
 }}
 QScrollBar::add-line, QScrollBar::sub-line {{
     width: 0px;
