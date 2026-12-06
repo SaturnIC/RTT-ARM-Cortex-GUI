@@ -7,13 +7,17 @@ Release artifacts are standalone executables built with PyInstaller from
 `rtt_python_gui.spec` and attached to GitHub Releases. The project is **not**
 published to PyPI; `pyproject.toml` exists for metadata and tooling only and
 declares no console entry point (the app is started with
-`python rtt_python_gui.py`).
+`python qt_rtt_gui.py`).
 
 ## Versioning and metadata
 
 - Update `version` in `pyproject.toml` when cutting a release.
 - Keep the `dependencies` list in `pyproject.toml` in sync with
   `requirements.txt` (they must stay identical apart from formatting).
+- The Qt chart stack uses PySide6 (LGPLv3/commercial Qt licensing) and
+  pyqtgraph (MIT). Review Qt's LGPL obligations when distributing frozen
+  executables, especially the bundled Qt libraries and source/relinking
+  notices.
 
 ## 1. Source test (headless, always run)
 
@@ -29,8 +33,9 @@ python -m pytest
 ```
 
 This runs `tests/test_config_functionality.py`, `tests/test_log_controller.py`,
-`tests/test_rtt_handler.py`, `tests/test_series_extractor.py`, and
-`tests/test_series_plot_data.py`. A quick
+`tests/test_rtt_handler.py`, `tests/test_series_extractor.py`,
+`tests/test_series_plot_data.py`, and `tests/test_qt_plot_widget.py` (the Qt
+chart tests skip when no display is available). A quick
 syntax check of all sources is also worth running (CI does this):
 
 ```bash
@@ -93,15 +98,13 @@ pyinstaller rtt_python_gui.spec
 ```
 
 The executable is written to `dist/rtt_python_gui` (Linux) or
-`dist\rtt_python_gui.exe` (Windows). The spec bundles `debug/demo_log.txt`
-(demo mode data), adds the `PIL._tkinter_finder` hidden import, excludes unused
-Qt bindings, and enables `strip`/`upx` for size reduction.
+`dist\rtt_python_gui.exe` (Windows). The spec builds `qt_rtt_gui.py`, bundles
+`debug/demo_log.txt` (demo mode data), excludes unused Qt WebEngine/PDF modules
+and the legacy Tk stack, and enables `strip`/`upx` for size reduction.
 
 Build environment notes:
 
-- The Python used for freezing must include Tk support
-  (`python -c "import tkinter"` must succeed): the app is a Tk GUI, and both
-  FreeSimpleGUI and the bundled matplotlib TkAgg backend import tkinter.
+- The Python used for freezing must include PySide6 and pyqtgraph.
 - **Linux:** keep `numpy<2` installed (see above). Install
   `sudo apt install upx` if you want UPX compression; PyInstaller silently
   skips UPX when it is not installed.
@@ -148,13 +151,13 @@ Build environment notes:
 - **Headless tests** on `ubuntu-latest` and `windows-latest` × Python 3.10,
   3.11, 3.12: installs `requirements-dev.txt`, byte-compiles all sources
   (`python -m compileall`), and runs `python -m pytest` with
-  `RTT_GUI_RUN_GUI_TESTS=0`. No xvfb or system tkinter is needed because the
-  default suite never imports Tk; the GUI integration tests remain skipped.
+  `RTT_GUI_RUN_GUI_TESTS=0` and `QT_QPA_PLATFORM=offscreen`, so Qt chart tests
+  run headlessly while GUI/J-Link integration tests remain skipped.
 - **Packaging smoke** on `ubuntu-latest` and `windows-latest` (Python 3.12):
-  verifies the CI Python provides tkinter, builds `rtt_python_gui.spec` with
-  PyInstaller, verifies the executable was produced, runs `--help` against the
-  frozen binary on Linux, and uploads the executable as a workflow artifact
-  (7-day retention).
+  verifies the CI Python provides PySide6 and pyqtgraph, builds
+  `rtt_python_gui.spec` with PyInstaller, verifies the executable was produced,
+  runs `--help` against the frozen binary on Linux, and uploads the executable
+  as a workflow artifact (7-day retention).
 
 The workflow does not create releases automatically; publishing executables
 remains a manual step per the checklist above.

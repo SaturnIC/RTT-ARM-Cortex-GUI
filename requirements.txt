@@ -2,4 +2,6 @@ FreeSimpleGUI==5.0.0
 pylink-square
 platformdirs
 matplotlib
+PySide6>=6.6
+pyqtgraph>=0.13
 numpy<2; sys_platform == "linux"

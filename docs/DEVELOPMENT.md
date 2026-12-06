@@ -14,7 +14,8 @@
 ## Project Structure
 
 ```
-rtt_python_gui.py           # Main application entry point
+rtt_python_gui.py           # Compatibility entry point; launches the Qt app
+qt_rtt_gui.py               # Maintained PySide6 application entry point
 requirements.txt            # Python dependencies
 rtt_python_gui.spec         # PyInstaller build spec
 debug/
@@ -25,11 +26,20 @@ libs/
         rtt_handler_interface.py # Abstract base class for handlers
         demo_rtt_handler.py      # Demo mode handler (replays demo_log.txt)
     log/
-        log_controller.py        # Log filtering, highlighting, pausing logic
-        log_view.py              # GUI log display widget
+        log_controller.py        # Batched log filtering, highlighting, pausing
+        log_view.py              # Legacy Tk log display widget
+        series_extractor.py      # Pattern compilation and numeric extraction
+    plot/
+        series_plot_data.py      # Viewport-aware data reduction
+        qt_plot_widget.py        # PySide6 + pyqtgraph chart widget
 tests/
     test_config_functionality.py # Config load/save tests
-    test_main_functionality.py   # Integration tests (demo mode, MCU selection)
+    test_main_functionality.py   # Legacy Tk/J-Link integration tests
+    test_log_controller.py       # Batched log processing tests
+    test_rtt_handler.py          # Mocked RTT acquisition tests
+    test_series_extractor.py     # Pattern parsing tests
+    test_series_plot_data.py     # Plot data reduction tests
+    test_qt_plot_widget.py       # Qt chart tests (skip without Qt/display)
 docs/
     DEVELOPMENT.md               # This file
 ```
@@ -50,14 +60,17 @@ docs/
 
 3. Run the application:
    ```bash
-   python rtt_python_gui.py
+   python qt_rtt_gui.py
    ```
+
+   `python rtt_python_gui.py` is kept as a compatibility entry point and
+   launches the same Qt application.
 
 ## Demo Mode
 
 Test without hardware by replaying a sample log file:
 ```bash
-python rtt_python_gui.py --demo-messages
+python qt_rtt_gui.py --demo-messages
 ```
 The demo handler reads from `debug/demo_log.txt`. Each line is fed into the application as if it came from an RTT connection.
 
@@ -73,8 +86,9 @@ The default test suite is headless and covers:
 - Incremental RTT decoding and connection lifecycle with mocked J-Link
 - Batched log processing, filtering, pausing, and bounded retention
 - Data-series pattern generation and numeric extraction
+- Viewport-aware plot data reduction
 
-The original GUI/J-Link integration smoke tests require Tk, a display, and J-Link. Run them explicitly with:
+The legacy Tk/J-Link integration smoke tests require Tk, a display, and J-Link. Run them explicitly with:
 ```bash
 RTT_GUI_RUN_GUI_TESTS=1 python -m pytest tests/test_main_functionality.py -v
 ```
@@ -100,18 +114,17 @@ pyinstaller rtt_python_gui.spec
 The executable will be created in the `dist/` directory.
 
 The spec file handles:
+- Building the maintained `qt_rtt_gui.py` application
 - Bundling `debug/demo_log.txt` for demo mode
-- Explicitly including `PIL._tkinter_finder` as a hidden import
-- Excluding unused Qt bindings
+- Collecting PySide6 and pyqtgraph through PyInstaller's Qt hooks
+- Excluding unused Qt WebEngine/PDF modules and the legacy Tk stack
 - Stripping debug symbols (`strip=True`) and UPX compression (`upx=True`) to reduce size
-- Relying on PyInstaller's built-in matplotlib hooks for backend modules and data files
 
 ### How It Works
 
 **PyInstaller spec (`rtt_python_gui.spec`):**
 - `datas=[('debug/demo_log.txt', 'debug')]` — bundles the demo log file inside the executable
-- `hiddenimports` — includes `PIL._tkinter_finder`, which PyInstaller doesn't auto-detect
-- `excludes` — removes unused Qt bindings to reduce binary size
+- `excludes` — removes unused Qt WebEngine/PDF modules, matplotlib, and the legacy Tk stack to reduce binary size
 
 **Demo handler path resolution (`libs/jlink/demo_rtt_handler.py`):**
 When frozen, PyInstaller extracts bundled files to a temporary directory accessible via `sys._MEIPASS`. The demo handler checks for this:
@@ -129,17 +142,14 @@ The config file is stored at the platform's user data directory (via `platformdi
 
 ### Troubleshooting
 
-**`ModuleNotFoundError: No module named 'PIL._tkinter_finder'`**
-Make sure you're using the spec file (`pyinstaller rtt_python_gui.spec`) rather than a plain `pyinstaller` command. The spec includes the necessary hidden imports.
-
 **`demo_log.txt not found` when running the frozen binary**
 The demo log file must be bundled via the `datas` entry in the spec file. Rebuild with the spec file.
 
-**Matplotlib charts not rendering**
-If charts appear blank or throw errors in the frozen binary, first rebuild with the provided spec file. PyInstaller's matplotlib hooks normally collect the Tk backend and data files; explicitly add `matplotlib.backends.backend_tkagg` to `hiddenimports` if your PyInstaller version misses it.
+**Qt chart not rendering**
+The frozen application needs the PySide6 Qt platform plugin and pyqtgraph modules. Rebuild with `rtt_python_gui.spec`; if your PyInstaller version misses a Qt hook, add the relevant `PySide6.*` modules to `hiddenimports` and verify `QT_QPA_PLATFORM` is not forcing an unavailable display backend.
 
 **Large executable size**
-Matplotlib, numpy, and PIL are large libraries (~30-40MB combined). The spec file excludes unused backends and modules. To reduce further:
+PySide6 and numpy are large libraries. The spec file excludes unused WebEngine/PDF modules and the legacy Tk stack. To reduce further:
 - Install UPX (`sudo apt install upx` on Linux, `brew install upx` on macOS) for binary compression
 - Add more modules to the `excludes` list in the spec file
 

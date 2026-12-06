@@ -1,9 +1,9 @@
 # Packaging metadata for the RTT ARM Cortex SWD/JTAG Logging GUI.
 #
-# This project is a standalone application script (rtt_python_gui.py) plus the
-# `libs/` module tree. It is distributed as frozen executables built with
-# PyInstaller (see rtt_python_gui.spec) and run from source with
-# `python rtt_python_gui.py`; it is NOT published to PyPI.
+# This project is a PySide6 application (qt_rtt_gui.py) plus the `libs/`
+# module tree. It is distributed as frozen executables built with PyInstaller
+# (see rtt_python_gui.spec) and run from source with `python qt_rtt_gui.py`;
+# it is NOT published to PyPI.
 #
 # Consequently this file is descriptive: it declares project metadata and
 # dependencies (mirroring requirements.txt) and makes the code layout explicit
@@ -49,6 +49,8 @@ dependencies = [
     "pylink-square",
     "platformdirs",
     "matplotlib",
+    "PySide6>=6.6",
+    "pyqtgraph>=0.13",
     "numpy<2; sys_platform == 'linux'",
 ]
 
@@ -66,7 +68,7 @@ Releases = "https://github.com/SaturnIC/RTT-ARM-Cortex-GUI/releases"
 # The layout is a single top-level module plus the `libs` namespace package
 # tree (no __init__.py files). Tests and build-only files are not packaged.
 [tool.setuptools]
-py-modules = ["rtt_python_gui"]
+py-modules = ["qt_rtt_gui", "rtt_python_gui"]
 
 [tool.setuptools.packages.find]
 where = ["."]

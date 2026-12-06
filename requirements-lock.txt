@@ -27,6 +27,7 @@
 # file for release builds that must be reproducible. See docs/RELEASE.md.
 
 # --- runtime + test dependencies (snapshot of requirements-dev.txt) ---
+colorama==0.4.6
 contourpy==1.3.3
 cycler==0.12.1
 fonttools==4.69.1
@@ -43,8 +44,15 @@ psutil==7.2.2
 Pygments==2.21.0
 pylink-square==2.1.0
 pyparsing==3.3.3
+pyqtgraph==0.14.0
+PySide6==6.12.1
+PySide6_Addons==6.12.1
+PySide6_Essentials==6.12.1
+PySide6_Pdf==6.12.1.140
+PySide6_WebEngine==6.12.1.140
 pytest==9.2.0
 python-dateutil==4.0.0
+shiboken6==6.12.1
 tzdata==2026.6
 
 # --- build tooling (release builds only; not in requirements-dev.txt) ---

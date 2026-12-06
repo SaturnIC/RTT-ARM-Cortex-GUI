@@ -1,10 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 a = Analysis(
-    ['rtt_python_gui.py'],
+    ['qt_rtt_gui.py'],
     datas=[('debug/demo_log.txt', 'debug')],
-    hiddenimports=['PIL._tkinter_finder'],
-    excludes=['PyQt5', 'PyQt6', 'PySide2', 'PySide6'],
+    hiddenimports=[],
+    excludes=[
+        'PyQt5', 'PyQt6', 'PySide2',
+        'matplotlib', 'tkinter', 'FreeSimpleGUI',
+        'PySide6WebEngineCore', 'PySide6WebEngineWidgets',
+        'PySide6Pdf', 'PySide6PdfWidgets',
+    ],
 )
 pyz = PYZ(a.pure)
 

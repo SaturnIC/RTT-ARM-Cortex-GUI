@@ -46,7 +46,7 @@ so this project may also serve as a practical guide for leveraging `pylink` for 
 - **Real-time log display** with filtering and message highlighting
 - **Data Series** — define named patterns with `<N>` capture groups to extract numeric values from log lines
 - **Pattern Generator** — auto-generate patterns from sample log lines
-- **Real-time plotting** — plot up to 3 data series simultaneously with modern dark charts
+- **Real-time plotting** — interactive PySide6/pyqtgraph charts for up to 3 data series
 - **Activate/Deactivate** series independently
 - **Pause/Resume** log display
 - **High-throughput batching** for RTT acquisition and log rendering
@@ -63,6 +63,8 @@ so this project may also serve as a practical guide for leveraging `pylink` for 
 - Python 3.10+ (https://www.python.org/)
 - SEGGER J-Link Software ([Download](https://www.segger.com/downloads/jlink))
 - Required Python packages (see `requirements.txt`):
+  - PySide6
+  - pyqtgraph
   - FreeSimpleGUI
   - pylink-square
   - platformdirs

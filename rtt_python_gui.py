@@ -1,4 +1,10 @@
 import csv
+if __name__ == '__main__':
+    # The maintained application shell is Qt-based; keep the legacy Tk class
+    # below importable for compatibility and tests.
+    from qt_rtt_gui import main as _qt_main
+    raise SystemExit(_qt_main())
+
 import FreeSimpleGUI as sg
 import os
 import time

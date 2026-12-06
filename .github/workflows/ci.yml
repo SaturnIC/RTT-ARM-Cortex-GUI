@@ -63,6 +63,7 @@ jobs:
         env:
           # Keep GUI/J-Link integration tests skipped (see tests/test_main_functionality.py).
           RTT_GUI_RUN_GUI_TESTS: "0"
+          QT_QPA_PLATFORM: offscreen
 
   package:
     name: Packaging smoke (${{ matrix.os }})
@@ -88,8 +89,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
 
-      - name: Check Tk availability (required by the frozen GUI)
-        run: python -c "import tkinter; print('tkinter', tkinter.TkVersion)"
+      - name: Check Qt plotting dependencies (required by the frozen GUI)
+        run: python -c "import PySide6, pyqtgraph; print('PySide6', PySide6.__version__, 'pyqtgraph', pyqtgraph.__version__)"
 
       - name: Build executable from spec
         run: pyinstaller rtt_python_gui.spec
