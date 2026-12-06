@@ -19,7 +19,7 @@ from libs.jlink.rtt_handler import RTTHandler
 from libs.jlink.demo_rtt_handler import DemoRTTHandler
 from libs.log.log_view import LogView
 from libs.log.series_extractor import compile_pattern, extract_values, generate_pattern
-from libs.plot.series_plot_data import downsample_samples
+from libs.plot.series_plot_data import downsample_visible_samples
 from platformdirs import user_data_dir
 from pathlib import Path
 import re
@@ -247,6 +247,12 @@ class RTTViewer:
         self.plot_canvas_agg = None
         self.plot_lines = {}
         self.plot_toolbar = None
+        self._plot_view_active = False
+        self._plot_view_xlim_abs = None
+        self._plot_view_y_limits = []
+        self._plot_global_start_time = None
+        self._current_plot_xlim = None
+        self._suppress_plot_view_callback = False
         self.separate_y_axes = True
         self.rolling_plot_window = False
         self.plot_window_seconds = 30.0
@@ -525,6 +531,8 @@ class RTTViewer:
         canvas_agg = FigureCanvasTkAgg(fig, master=canvas)
         canvas_agg.get_tk_widget().pack(fill='both', expand=True)
 
+        self._connect_plot_view_callbacks(ax)
+
         toolbar = NavigationToolbar2Tk(canvas_agg, canvas)
         toolbar.pack_forget()
 
@@ -548,7 +556,7 @@ class RTTViewer:
             b.pack(side='left', padx=1, pady=2)
             return b
 
-        make_btn(btn_frame, 'Home', toolbar.home)
+        make_btn(btn_frame, 'Home', self._on_plot_home)
         make_btn(btn_frame, '\u25C0', toolbar.back)
         make_btn(btn_frame, '\u25B6', toolbar.forward)
         make_btn(btn_frame, 'Pan', toolbar.pan)
@@ -559,8 +567,35 @@ class RTTViewer:
 
         return fig, ax, canvas_agg, toolbar
 
+    def _connect_plot_view_callbacks(self, ax):
+        ax.callbacks.connect('xlim_changed', self._on_plot_view_changed)
+        ax.callbacks.connect('ylim_changed', self._on_plot_view_changed)
+
+    def _on_plot_view_changed(self, _ax):
+        if self._suppress_plot_view_callback or self._plot_global_start_time is None:
+            return
+        self._plot_view_active = True
+        x_min, x_max = self.plot_ax.get_xlim()
+        origin = self._plot_global_start_time
+        self._plot_view_xlim_abs = (origin + x_min, origin + x_max)
+        self._plot_view_y_limits = [
+            axis.get_ylim() for axis in [self.plot_ax] + self.plot_axes
+        ]
+
+    def _on_plot_home(self):
+        self.plot_toolbar.home()
+        self._plot_view_active = False
+        self._plot_view_xlim_abs = None
+        self._plot_view_y_limits = []
+        self._update_plot()
+
     def _smooth_data(self, times, values, n_points=2_000):
-        return downsample_samples(times, values, n_points)
+        x_min = x_max = None
+        if self._current_plot_xlim is not None:
+            x_min, x_max = self._current_plot_xlim
+        return downsample_visible_samples(
+            times, values, x_min=x_min, x_max=x_max, max_points=n_points,
+        )
 
     def _generate_pattern(self, log_line, number_str):
         return generate_pattern(log_line, number_str)
@@ -628,6 +663,7 @@ class RTTViewer:
         if self.plot_fig is None:
             self.plot_fig, self.plot_ax, self.plot_canvas_agg, self.plot_toolbar = self._init_plot(canvas)
 
+        self._suppress_plot_view_callback = True
         # Remove extra axes from previous update
         for ax in self.plot_axes:
             ax.remove()
@@ -663,6 +699,15 @@ class RTTViewer:
                 latest_time - self.plot_window_seconds,
             )
 
+        self._plot_global_start_time = global_start_time
+        self._current_plot_xlim = None
+        if (self._plot_view_active and self._plot_view_xlim_abs is not None
+                and global_start_time is not None):
+            self._current_plot_xlim = (
+                self._plot_view_xlim_abs[0] - global_start_time,
+                self._plot_view_xlim_abs[1] - global_start_time,
+            )
+
         if self.separate_y_axes and len(plot_series) > 1:
             has_data = self._plot_separate_axes(plot_series, global_start_time)
         else:
@@ -691,6 +736,13 @@ class RTTViewer:
                 ha='center', va='center', color=self.TEXT_COLOR, fontsize=13,
                 fontstyle='italic', alpha=0.6
             )
+
+        if self._current_plot_xlim is not None:
+            self.plot_ax.set_xlim(self._current_plot_xlim)
+            axes = [self.plot_ax] + self.plot_axes
+            for axis, y_limits in zip(axes, self._plot_view_y_limits):
+                axis.set_ylim(y_limits)
+        self._suppress_plot_view_callback = False
 
         self.plot_fig.tight_layout(pad=1.5)
         self.plot_canvas_agg.draw()
@@ -765,6 +817,7 @@ class RTTViewer:
             else:
                 ax = self.plot_ax.twinx()
                 self.plot_axes.append(ax)
+                self._connect_plot_view_callbacks(ax)
                 ax.set_ylim(auto=True)
 
             # Style the axis

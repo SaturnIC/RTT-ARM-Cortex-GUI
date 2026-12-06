@@ -161,6 +161,7 @@ Select up to 3 data series from the dropdowns to plot them in real-time. All ser
 - Smooth line interpolation
 - Glow effect and gradient fill under lines
 - Optional rolling time window for live trends
+- Viewport-aware detail: raw samples appear when zoomed in, with min/max envelope sampling when zoomed out
 - Auto-scaling Y-axis
 - Custom toolbar (Home, Back, Forward, Pan, Zoom, Save)
 
