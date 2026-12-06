@@ -12,7 +12,7 @@ from libs.plot.series_plot_data import downsample_visible_samples
 class QtPlotWidget(QWidget):
     """Live plotting widget using pyqtgraph's interactive ViewBox controls."""
 
-    COLORS = ["#00FF88", "#00D4FF", "#B6FF3C", "#00B0FF", "#5BFFA8", "#00F0FF", "#8AFF00"]
+    COLORS = ["#2EE88F", "#38C6E8", "#A6E85C", "#57D6F0", "#66E8A0", "#7FD9FF", "#C2F06E"]
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -22,12 +22,12 @@ class QtPlotWidget(QWidget):
         self.plot_item.setLabel("bottom", "Time", units="s")
         self.plot_item.setMouseEnabled(x=True, y=True)
         self.plot_item.addLegend(offset=(10, 10))
-        self.graph.setBackground("#05080B")
-        axis_pen = pg.mkPen("#00D4FF", width=1)
+        self.graph.setBackground("#0C1A20")
+        axis_pen = pg.mkPen("#33606C", width=1)
         self.plot_item.getAxis("bottom").setPen(axis_pen)
         self.plot_item.getAxis("left").setPen(axis_pen)
         if hasattr(self.plot_item, "grid"):
-            self.plot_item.grid.setPen(pg.mkPen("#0A4657", width=1))
+            self.plot_item.grid.setPen(pg.mkPen("#1A2E36", width=1))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -177,7 +177,7 @@ class QtPlotWidget(QWidget):
             self._rendered_data = {}
             self._setup_secondary_views(len(lines) if self._separate_y_axes else 1)
             if not lines:
-                self.plot_item.setTitle("No data yet", color="#4FC3E8")
+                self.plot_item.setTitle("No data yet", color="#6E93A0")
                 return
 
             primary_view = self.plot_item.getViewBox()
@@ -203,7 +203,7 @@ class QtPlotWidget(QWidget):
                 target_view.addItem(curve)
                 self._rendered_data[label] = (times, values)
 
-            self.plot_item.setTitle("", color="#4FC3E8")
+            self.plot_item.setTitle("", color="#6E93A0")
             self._apply_view_ranges(lines)
             self._sync_secondary_views()
         finally:
