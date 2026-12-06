@@ -91,20 +91,20 @@ class RTTViewer:
                 continue
         # Initialize MCU combo values with history
         # GUI setup
-        # Modern dark color palette
-        BG = '#1E1E1E'
-        SURFACE = '#2D2D2D'
-        TEXT = '#E0E0E0'
-        MUTED = '#909090'
-        SETTINGS = '#D4A574'
-        BTN_TEXT = '#DCDCDC'
-        SERIES = '#4EA88A'
-        LABEL = '#B8B8B8'
-        ACCENT = '#2D6A9F'
-        SUCCESS = '#5FA05F'
-        DANGER = '#C05050'
-        INPUT_BG = '#3C3C3C'
-        BORDER = '#404040'
+        # Neon green / blue / black palette
+        BG = '#000000'
+        SURFACE = '#0C171D'
+        TEXT = '#E6FBFF'
+        MUTED = '#4FC3E8'
+        SETTINGS = '#00D4FF'
+        BTN_TEXT = '#00FF88'
+        SERIES = '#00FF88'
+        LABEL = '#8FD9E8'
+        ACCENT = '#00D4FF'
+        SUCCESS = '#00FF88'
+        DANGER = '#FF4D7A'
+        INPUT_BG = '#0E1519'
+        BORDER = '#0A4657'
 
         sg.theme('DarkGray13')
         sg.theme_background_color(BG)
@@ -190,8 +190,8 @@ class RTTViewer:
              sg.Combo(['SWD', 'JTAG'], default_value=self.last_interface,
                       key='-INTERFACE-', size=(8, 1), auto_size_text=False, font=FONT),
              sg.Push(),
-             sg.Button('Connect', key='-CONNECT-', font=FONT_BOLD, button_color=('#FFFFFF', '#2D6A9F'), pad=((5, 5), (0, 0))),
-             sg.Button('Disconnect', key='-DISCONNECT-', disabled=True, font=FONT, button_color=('#DCDCDC', '#3A2020'), pad=((0, 10), (0, 0))),
+             sg.Button('Connect', key='-CONNECT-', font=FONT_BOLD, button_color=('#000000', '#00D4FF'), pad=((5, 5), (0, 0))),
+             sg.Button('Disconnect', key='-DISCONNECT-', disabled=True, font=FONT, button_color=('#E6FBFF', '#2A0A14'), pad=((0, 10), (0, 0))),
              sg.Text('Disconnected', key='-CONNECTION_STATE-', font=FONT, text_color=MUTED, size=(12, 1)),
              sg.Text('\u25CF', key='-STATUS_DOT-', font=('Segoe UI', 12), text_color='#909090', pad=(0, 0))],
             [sg.Text('', key='-ACQUISITION_STATS-', font=FONT, text_color=MUTED, pad=((5, 5), (0, 0)))],
@@ -201,7 +201,7 @@ class RTTViewer:
                  sg.Tab('Data Series', data_series_tab, key='-DATA_SERIES_TAB-'),
                  sg.Tab('Plot', plot_tab, key='-PLOT_TAB-')]
             ], expand_x=True, expand_y=True, font=FONT_BOLD,
-               title_color='#788898', selected_title_color='#4A90D9',
+               title_color='#4FC3E8', selected_title_color='#00FF88',
                selected_background_color=SURFACE)]
         ]
 
@@ -275,10 +275,10 @@ class RTTViewer:
         self._connection_state = state
         self._gui_connected = state == 'connected'
         state_style = {
-            'connected': ('Connected', '#5FA05F'),
-            'connecting': ('Connecting...', '#D4A574'),
-            'disconnecting': ('Disconnecting...', '#D4A574'),
-            'disconnected': ('Disconnected', '#909090'),
+            'connected': ('Connected', '#00FF88'),
+            'connecting': ('Connecting...', '#00D4FF'),
+            'disconnecting': ('Disconnecting...', '#00D4FF'),
+            'disconnected': ('Disconnected', '#4FC3E8'),
         }
         state_label, state_color = state_style[state]
         self._window['-CONNECTION_STATE-'].update(state_label, text_color=state_color)
@@ -289,7 +289,7 @@ class RTTViewer:
         self._window['-CONNECT-'].update(disabled=state != 'disconnected')
         self._window['-DISCONNECT-'].update(
             disabled=state != 'connected',
-            button_color=('#DCDCDC', '#802020' if state == 'connected' else '#3A2020'),
+            button_color=('#E6FBFF', '#B00030' if state == 'connected' else '#2A0A14'),
         )
 
     def _update_gui_status(self, connected):
@@ -506,14 +506,14 @@ class RTTViewer:
     def _extract_plot_data(self, line):
         self._extract_plot_data_batch([line])
 
-    # Modern dark dashboard color palette (matches UI theme)
-    COLORS = ['#5B9FD4', '#C05050', '#5FA05F', '#C0A040', '#40A0A0', '#9070B0', '#C07040']
-    BG_COLOR = '#1E1E1E'
-    SURFACE_COLOR = '#2D2D2D'
-    TEXT_COLOR = '#909090'
-    TEXT_BOLD = '#E0E0E0'
-    GRID_COLOR = '#404040'
-    SPINE_COLOR = '#404040'
+    # Neon green / blue / black dashboard color palette (matches UI theme)
+    COLORS = ['#00FF88', '#00D4FF', '#B6FF3C', '#00B0FF', '#5BFFA8', '#00F0FF', '#8AFF00']
+    BG_COLOR = '#000000'
+    SURFACE_COLOR = '#05080B'
+    TEXT_COLOR = '#4FC3E8'
+    TEXT_BOLD = '#E6FBFF'
+    GRID_COLOR = '#0A4657'
+    SPINE_COLOR = '#0A4657'
 
     def _init_plot(self, canvas):
         import tkinter as tk
@@ -547,10 +547,10 @@ class RTTViewer:
 
         btn_style = {
             'font': ('Segoe UI', 10),
-            'bg': '#2D2D2D',
-            'fg': '#B0B0B0',
-            'activebackground': '#404040',
-            'activeforeground': '#E0E0E0',
+            'bg': '#0C171D',
+            'fg': '#00FF88',
+            'activebackground': '#0A4657',
+            'activeforeground': '#E6FBFF',
             'relief': 'flat',
             'padx': 8,
             'pady': 2,
@@ -610,12 +610,12 @@ class RTTViewer:
         pan_active = 'pan' in mode_name
         zoom_active = 'zoom' in mode_name
         self._plot_pan_button.configure(
-            background='#4A90D9' if pan_active else '#2D2D2D',
-            foreground='#FFFFFF' if pan_active else '#B0B0B0',
+            background='#00D4FF' if pan_active else '#0C171D',
+            foreground='#000000' if pan_active else '#00FF88',
         )
         self._plot_zoom_button.configure(
-            background='#4A90D9' if zoom_active else '#2D2D2D',
-            foreground='#FFFFFF' if zoom_active else '#B0B0B0',
+            background='#00D4FF' if zoom_active else '#0C171D',
+            foreground='#000000' if zoom_active else '#00FF88',
         )
 
     def _smooth_data(self, times, values, n_points=2_000):
@@ -640,10 +640,10 @@ class RTTViewer:
             [sg.Multiline(key='-PICK_LOG-', size=(60, 3), font=FONT_MONO, no_scrollbar=True)],
             [sg.Text('Type the number to capture from that line:', font=FONT)],
             [sg.Input(key='-PICK_NUM-', size=(20, 1), font=FONT_MONO)],
-            [sg.Text('Generated pattern:', font=FONT, text_color='#4EA88A')],
-            [sg.Text('', key='-PICK_PREVIEW-', size=(55, 1), font=FONT_MONO, text_color='#E0E0E0')],
-            [sg.Button('Apply', key='-PICK_APPLY-', font=FONT, button_color=('#FFFFFF', '#2D6A9F')),
-             sg.Button('Cancel', key='-PICK_CANCEL-', font=FONT, button_color=('#DCDCDC', '#2D2D2D'))]
+            [sg.Text('Generated pattern:', font=FONT, text_color='#00FF88')],
+            [sg.Text('', key='-PICK_PREVIEW-', size=(55, 1), font=FONT_MONO, text_color='#E6FBFF')],
+            [sg.Button('Apply', key='-PICK_APPLY-', font=FONT, button_color=('#000000', '#00D4FF')),
+             sg.Button('Cancel', key='-PICK_CANCEL-', font=FONT, button_color=('#00FF88', '#0C171D'))]
         ], modal=True, font=FONT)
 
         while True:

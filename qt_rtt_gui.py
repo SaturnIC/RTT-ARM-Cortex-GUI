@@ -58,15 +58,16 @@ MAX_SERIES_SAMPLES = 100_000
 MAX_SERIES_VALUES_SHOWN = 1_000
 MAX_LOG_DISPLAY_LINES = 20_000
 
-BG = "#1E1E1E"
-SURFACE = "#2D2D2D"
-INPUT_BG = "#3C3C3C"
-TEXT = "#E0E0E0"
-MUTED = "#909090"
-SERIES = "#4EA88A"
-ACCENT = "#2D6A9F"
-SUCCESS = "#5FA05F"
-DANGER = "#C05050"
+# Neon green / blue / black palette
+BG = "#000000"
+SURFACE = "#0C171D"
+INPUT_BG = "#0E1519"
+TEXT = "#E6FBFF"
+MUTED = "#4FC3E8"
+SERIES = "#00FF88"
+ACCENT = "#00D4FF"
+SUCCESS = "#00FF88"
+DANGER = "#FF4D7A"
 
 APP_STYLESHEET = f"""
 QMainWindow, QDialog, QWidget {{
@@ -80,23 +81,23 @@ QLabel {{
 }}
 QFrame#RaisedPanel {{
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                      stop:0 #303030, stop:1 #202020);
-    border: 1px solid #0C0C0C;
-    border-top-color: #787878;
-    border-left-color: #6A6A6A;
-    border-right-color: #151515;
-    border-bottom-color: #0A0A0A;
+                                      stop:0 #0C1216, stop:1 #05080B);
+    border: 1px solid #052A33;
+    border-top-color: {ACCENT};
+    border-left-color: #0090C0;
+    border-right-color: #052A33;
+    border-bottom-color: #03222B;
     border-radius: 0px;
     padding: 5px;
 }}
 QGroupBox {{
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                      stop:0 #303030, stop:1 #202020);
-    border: 1px solid #0C0C0C;
-    border-top-color: #7A7A7A;
-    border-left-color: #6C6C6C;
-    border-right-color: #151515;
-    border-bottom-color: #0A0A0A;
+                                      stop:0 #0C1216, stop:1 #05080B);
+    border: 1px solid #052A33;
+    border-top-color: {ACCENT};
+    border-left-color: #0090C0;
+    border-right-color: #052A33;
+    border-bottom-color: #03222B;
     border-radius: 0px;
     margin-top: 13px;
     padding: 10px 7px 7px 7px;
@@ -112,21 +113,21 @@ QGroupBox::title {{
 }}
 QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QListWidget {{
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                      stop:0 #242424, stop:1 #343434);
+                                      stop:0 #081015, stop:1 #0C171D);
     color: {TEXT};
-    border: 1px solid #141414;
-    border-top-color: #0B0B0B;
-    border-left-color: #0D0D0D;
-    border-right-color: #737373;
-    border-bottom-color: #7B7B7B;
+    border: 1px solid #052A33;
+    border-top-color: #03222B;
+    border-left-color: #03222B;
+    border-right-color: #0A4657;
+    border-bottom-color: #0A4657;
     border-radius: 0px;
     padding: 4px 6px;
     selection-background-color: {ACCENT};
-    selection-color: #FFFFFF;
+    selection-color: {BG};
 }}
 QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QListWidget:focus {{
-    border-top-color: #171717;
-    border-left-color: #171717;
+    border-top-color: #052A33;
+    border-left-color: #052A33;
     border-right-color: {ACCENT};
     border-bottom-color: {ACCENT};
 }}
@@ -134,17 +135,17 @@ QComboBox::drop-down {{
     subcontrol-origin: padding;
     subcontrol-position: top right;
     width: 20px;
-    border-left: 1px solid #171717;
+    border-left: 1px solid #052A33;
     border-top-right-radius: 0px;
     border-bottom-right-radius: 0px;
-    background-color: #2B2B2B;
+    background-color: #0C171D;
 }}
 QComboBox::down-arrow {{
     width: 0px;
     height: 0px;
     border-left: 4px solid transparent;
     border-right: 4px solid transparent;
-    border-top: 5px solid #B8B8B8;
+    border-top: 5px solid {ACCENT};
 }}
 QListWidget::item {{
     padding: 3px 4px;
@@ -152,17 +153,17 @@ QListWidget::item {{
 }}
 QListWidget::item:selected {{
     background-color: {ACCENT};
-    color: #FFFFFF;
+    color: {BG};
 }}
 QPushButton {{
-    color: #E4E4E4;
+    color: {SERIES};
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                      stop:0 #565656, stop:1 #262626);
-    border: 1px solid #0D0D0D;
-    border-top-color: #818181;
-    border-left-color: #727272;
-    border-right-color: #171717;
-    border-bottom-color: #0B0B0B;
+                                      stop:0 #0C171D, stop:1 #060C11);
+    border: 1px solid #052A33;
+    border-top-color: {ACCENT};
+    border-left-color: #0090C0;
+    border-right-color: #052A33;
+    border-bottom-color: #03222B;
     border-radius: 0px;
     padding: 6px 12px;
     min-height: 20px;
@@ -170,92 +171,96 @@ QPushButton {{
 }}
 QPushButton:hover {{
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                      stop:0 #565656, stop:1 #333333);
-    border-top-color: #777777;
-    border-left-color: #6B6B6B;
+                                      stop:0 #0E222B, stop:1 #0A1116);
+    border-top-color: {SERIES};
+    border-left-color: #00C070;
 }}
 QPushButton:pressed {{
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                      stop:0 #242424, stop:1 #3A3A3A);
-    border-top-color: #121212;
-    border-left-color: #151515;
-    border-right-color: #696969;
-    border-bottom-color: #707070;
+                                      stop:0 #05080B, stop:1 #0E222B);
+    border-top-color: #03222B;
+    border-left-color: #03222B;
+    border-right-color: {ACCENT};
+    border-bottom-color: {ACCENT};
     padding-top: 7px;
     padding-left: 13px;
     padding-right: 11px;
     padding-bottom: 5px;
 }}
 QPushButton:disabled {{
-    color: #777777;
-    background-color: #292929;
-    border-top-color: #3D3D3D;
-    border-left-color: #3A3A3A;
-    border-right-color: #202020;
-    border-bottom-color: #1D1D1D;
+    color: #2E7A8C;
+    background-color: #081015;
+    border-top-color: #103C4A;
+    border-left-color: #0C2E39;
+    border-right-color: #061219;
+    border-bottom-color: #04101A;
 }}
 QTabWidget::pane {{
-    background-color: #242424;
-    border: 1px solid #141414;
-    border-top-color: #555555;
-    border-left-color: #4D4D4D;
-    border-right-color: #191919;
-    border-bottom-color: #151515;
+    background-color: #081015;
+    border: 1px solid #052A33;
+    border-top-color: {ACCENT};
+    border-left-color: #0090C0;
+    border-right-color: #052A33;
+    border-bottom-color: #03222B;
     border-radius: 0px;
     top: -1px;
 }}
 QTabBar::tab {{
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                      stop:0 #3B3B3B, stop:1 #262626);
-    color: #B8B8B8;
-    border: 1px solid #151515;
-    border-top-color: #585858;
-    border-left-color: #4E4E4E;
-    border-right-color: #1A1A1A;
-    border-bottom-color: #222222;
+                                      stop:0 #0C171D, stop:1 #060C11);
+    color: {MUTED};
+    border: 1px solid #052A33;
+    border-top-color: #0A4657;
+    border-left-color: #0A4657;
+    border-right-color: #052A33;
+    border-bottom-color: #052A33;
     border-top-left-radius: 0px;
     border-top-right-radius: 0px;
     padding: 7px 18px;
     margin-right: 2px;
 }}
 QTabBar::tab:selected {{
-    color: #FFFFFF;
-    background-color: #303030;
-    border-bottom-color: #303030;
+    color: {SERIES};
+    background-color: #0C171D;
+    border-bottom-color: #0C171D;
+    border-top-color: {ACCENT};
+    border-left-color: {ACCENT};
+    border-right-color: {ACCENT};
 }}
 QTabBar::tab:hover:!selected {{
-    background-color: #444444;
+    background-color: #10222B;
+    color: {TEXT};
 }}
 QScrollBar:vertical {{
-    background: #202020;
+    background: #05080B;
     width: 13px;
     margin: 0px;
-    border: 1px solid #141414;
-    border-left-color: #454545;
+    border: 1px solid #052A33;
+    border-left-color: #0A4657;
 }}
 QScrollBar::handle:vertical {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                                stop:0 #3A3A3A, stop:0.5 #555555, stop:1 #303030);
+                                stop:0 #0A4657, stop:0.5 {ACCENT}, stop:1 #0A4657);
     min-height: 24px;
-    border: 1px solid #161616;
-    border-top-color: #686868;
-    border-left-color: #606060;
+    border: 1px solid #03222B;
+    border-top-color: {ACCENT};
+    border-left-color: {ACCENT};
     border-radius: 0px;
 }}
 QScrollBar:horizontal {{
-    background: #202020;
+    background: #05080B;
     height: 13px;
     margin: 0px;
-    border: 1px solid #141414;
-    border-top-color: #454545;
+    border: 1px solid #052A33;
+    border-top-color: #0A4657;
 }}
 QScrollBar::handle:horizontal {{
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                stop:0 #3A3A3A, stop:0.5 #555555, stop:1 #303030);
+                                stop:0 #0A4657, stop:0.5 {ACCENT}, stop:1 #0A4657);
     min-width: 24px;
-    border: 1px solid #161616;
-    border-top-color: #686868;
-    border-left-color: #606060;
+    border: 1px solid #03222B;
+    border-top-color: {ACCENT};
+    border-left-color: {ACCENT};
     border-radius: 0px;
 }}
 QScrollBar::add-line, QScrollBar::sub-line {{
@@ -263,7 +268,7 @@ QScrollBar::add-line, QScrollBar::sub-line {{
     height: 0px;
 }}
 QScrollBar::add-page, QScrollBar::sub-page {{
-    background: #252525;
+    background: #05080B;
 }}
 """
 
@@ -295,8 +300,8 @@ class LogDisplay:
         cursor.insertText(text + "\n")
 
         highlight = QTextCharFormat()
-        highlight.setBackground(QColor("#355A35"))
-        highlight.setForeground(QColor("#B8F0B8"))
+        highlight.setBackground(QColor("#0A3D22"))
+        highlight.setForeground(QColor("#5BFFA8"))
         for offset, (_, is_highlighted) in enumerate(highlighted_text_list):
             if not is_highlighted:
                 continue
@@ -951,8 +956,8 @@ class QtRTTViewer(QMainWindow):
         self._gui_connected = state == "connected"
         labels = {
             "connected": ("Connected", SUCCESS),
-            "connecting": ("Connecting...", "#D4A574"),
-            "disconnecting": ("Disconnecting...", "#D4A574"),
+            "connecting": ("Connecting...", ACCENT),
+            "disconnecting": ("Disconnecting...", ACCENT),
             "disconnected": ("Disconnected", MUTED),
         }
         label, color = labels[state]

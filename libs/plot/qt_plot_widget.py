@@ -12,7 +12,7 @@ from libs.plot.series_plot_data import downsample_visible_samples
 class QtPlotWidget(QWidget):
     """Live plotting widget using pyqtgraph's interactive ViewBox controls."""
 
-    COLORS = ["#5B9FD4", "#C05050", "#5FA05F", "#C0A040", "#40A0A0", "#9070B0", "#C07040"]
+    COLORS = ["#00FF88", "#00D4FF", "#B6FF3C", "#00B0FF", "#5BFFA8", "#00F0FF", "#8AFF00"]
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -22,7 +22,12 @@ class QtPlotWidget(QWidget):
         self.plot_item.setLabel("bottom", "Time", units="s")
         self.plot_item.setMouseEnabled(x=True, y=True)
         self.plot_item.addLegend(offset=(10, 10))
-        self.graph.setBackground("#2D2D2D")
+        self.graph.setBackground("#05080B")
+        axis_pen = pg.mkPen("#00D4FF", width=1)
+        self.plot_item.getAxis("bottom").setPen(axis_pen)
+        self.plot_item.getAxis("left").setPen(axis_pen)
+        if hasattr(self.plot_item, "grid"):
+            self.plot_item.grid.setPen(pg.mkPen("#0A4657", width=1))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -172,7 +177,7 @@ class QtPlotWidget(QWidget):
             self._rendered_data = {}
             self._setup_secondary_views(len(lines) if self._separate_y_axes else 1)
             if not lines:
-                self.plot_item.setTitle("No data yet", color="#909090")
+                self.plot_item.setTitle("No data yet", color="#4FC3E8")
                 return
 
             primary_view = self.plot_item.getViewBox()
@@ -198,7 +203,7 @@ class QtPlotWidget(QWidget):
                 target_view.addItem(curve)
                 self._rendered_data[label] = (times, values)
 
-            self.plot_item.setTitle("", color="#909090")
+            self.plot_item.setTitle("", color="#4FC3E8")
             self._apply_view_ranges(lines)
             self._sync_secondary_views()
         finally:
