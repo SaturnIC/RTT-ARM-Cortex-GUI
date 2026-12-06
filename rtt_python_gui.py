@@ -559,8 +559,8 @@ class RTTViewer:
         make_btn(btn_frame, 'Home', self._on_plot_home)
         make_btn(btn_frame, '\u25C0', toolbar.back)
         make_btn(btn_frame, '\u25B6', toolbar.forward)
-        make_btn(btn_frame, 'Pan', toolbar.pan)
-        make_btn(btn_frame, 'Zoom', toolbar.zoom)
+        self._plot_pan_button = make_btn(btn_frame, 'Pan', self._toggle_plot_pan)
+        self._plot_zoom_button = make_btn(btn_frame, 'Zoom', self._toggle_plot_zoom)
         make_btn(btn_frame, '\u2B07', toolbar.save_figure)
 
         canvas.bind('<Configure>', self._on_canvas_resize)
@@ -587,7 +587,30 @@ class RTTViewer:
         self._plot_view_active = False
         self._plot_view_xlim_abs = None
         self._plot_view_y_limits = []
+        self._refresh_plot_mode_buttons()
         self._update_plot()
+
+    def _toggle_plot_pan(self):
+        self.plot_toolbar.pan()
+        self._refresh_plot_mode_buttons()
+
+    def _toggle_plot_zoom(self):
+        self.plot_toolbar.zoom()
+        self._refresh_plot_mode_buttons()
+
+    def _refresh_plot_mode_buttons(self):
+        mode = getattr(self.plot_toolbar, 'mode', None)
+        mode_name = getattr(mode, 'name', str(mode)).lower()
+        pan_active = 'pan' in mode_name
+        zoom_active = 'zoom' in mode_name
+        self._plot_pan_button.configure(
+            background='#4A90D9' if pan_active else '#2D2D2D',
+            foreground='#FFFFFF' if pan_active else '#B0B0B0',
+        )
+        self._plot_zoom_button.configure(
+            background='#4A90D9' if zoom_active else '#2D2D2D',
+            foreground='#FFFFFF' if zoom_active else '#B0B0B0',
+        )
 
     def _smooth_data(self, times, values, n_points=2_000):
         x_min = x_max = None
@@ -664,12 +687,20 @@ class RTTViewer:
             self.plot_fig, self.plot_ax, self.plot_canvas_agg, self.plot_toolbar = self._init_plot(canvas)
 
         self._suppress_plot_view_callback = True
-        # Remove extra axes from previous update
-        for ax in self.plot_axes:
-            ax.remove()
-        self.plot_axes = []
+        plot_series = [s for s in self.selected_plot_series if s]
+        # Keep existing axes alive so Matplotlib's navigation history remains
+        # valid across live redraws.
+        target_extra_axes = max(len(plot_series) - 1, 0) if self.separate_y_axes else 0
+        while len(self.plot_axes) > target_extra_axes:
+            self.plot_axes.pop().remove()
+        while len(self.plot_axes) < target_extra_axes:
+            extra_ax = self.plot_ax.twinx()
+            self._connect_plot_view_callbacks(extra_ax)
+            self.plot_axes.append(extra_ax)
 
         self.plot_ax.clear()
+        for extra_ax in self.plot_axes:
+            extra_ax.clear()
         self.plot_lines = {}
         has_data = False
 
@@ -682,7 +713,6 @@ class RTTViewer:
         self.plot_ax.grid(True, color=self.GRID_COLOR, linewidth=0.5, alpha=0.6, linestyle='-')
         self.plot_ax.set_axisbelow(True)
 
-        plot_series = [s for s in self.selected_plot_series if s]
         global_start_time = None
         latest_time = None
         for series_name in plot_series:
@@ -708,10 +738,17 @@ class RTTViewer:
                 self._plot_view_xlim_abs[1] - global_start_time,
             )
 
+        series_payload = {
+            series_name: self._plot_samples(
+                self._series_snapshot(series_name), global_start_time,
+            )
+            for series_name in plot_series
+        }
+
         if self.separate_y_axes and len(plot_series) > 1:
-            has_data = self._plot_separate_axes(plot_series, global_start_time)
+            has_data = self._plot_separate_axes(plot_series, global_start_time, series_payload)
         else:
-            has_data = self._plot_shared_axes(plot_series, global_start_time)
+            has_data = self._plot_shared_axes(plot_series, global_start_time, series_payload)
 
         if has_data:
             self.plot_ax.set_xlabel('Time  (s)', color=self.TEXT_COLOR, fontsize=10, labelpad=8)
@@ -747,18 +784,20 @@ class RTTViewer:
         self.plot_fig.tight_layout(pad=1.5)
         self.plot_canvas_agg.draw()
 
-    def _plot_shared_axes(self, plot_series, global_start_time):
+    def _plot_shared_axes(self, plot_series, global_start_time, series_payload):
         has_data = False
         all_values = []
 
-        for i, series_name in enumerate(plot_series):
-            data = self._plot_samples(self._series_snapshot(series_name), global_start_time)
+        line_index = 0
+        for series_name in plot_series:
+            data = series_payload.get(series_name, [])
             if data:
                 has_data = True
                 values = [d[1] for d in data]
                 times = [d[0] - global_start_time for d in data]
                 all_values.extend(values)
-                color = self.COLORS[i % len(self.COLORS)]
+                color = self.COLORS[line_index % len(self.COLORS)]
+                line_index += 1
 
                 t_smooth, v_smooth = self._smooth_data(times, values)
 
@@ -782,12 +821,14 @@ class RTTViewer:
             y_margin = y_range * 0.05
             self.plot_ax.set_ylim(y_min - y_margin, y_max + y_margin)
 
-            for i, series_name in enumerate(plot_series):
-                data = self._plot_samples(self._series_snapshot(series_name), global_start_time)
+            fill_index = 0
+            for series_name in plot_series:
+                data = series_payload.get(series_name, [])
                 if data:
                     values = [d[1] for d in data]
                     times = [d[0] - global_start_time for d in data]
-                    color = self.COLORS[i % len(self.COLORS)]
+                    color = self.COLORS[fill_index % len(self.COLORS)]
+                    fill_index += 1
                     t_smooth, v_smooth = self._smooth_data(times, values)
                     self.plot_ax.fill_between(
                         t_smooth, v_smooth, y_min - y_margin,
@@ -799,30 +840,26 @@ class RTTViewer:
 
         return has_data
 
-    def _plot_separate_axes(self, plot_series, global_start_time):
+    def _plot_separate_axes(self, plot_series, global_start_time, series_payload):
         has_data = False
+        axis_pool = [self.plot_ax] + self.plot_axes
+        axis_index = 0
 
-        for i, series_name in enumerate(plot_series):
-            data = self._plot_samples(self._series_snapshot(series_name), global_start_time)
+        for series_name in plot_series:
+            data = series_payload.get(series_name, [])
             if not data:
                 continue
 
             has_data = True
             values = [d[1] for d in data]
             times = [d[0] - global_start_time for d in data]
-            color = self.COLORS[i % len(self.COLORS)]
-
-            if i == 0:
-                ax = self.plot_ax
-            else:
-                ax = self.plot_ax.twinx()
-                self.plot_axes.append(ax)
-                self._connect_plot_view_callbacks(ax)
-                ax.set_ylim(auto=True)
+            color = self.COLORS[axis_index % len(self.COLORS)]
+            ax = axis_pool[axis_index]
+            axis_index += 1
 
             # Style the axis
             ax.spines['top'].set_visible(False)
-            if i == 0:
+            if axis_index == 1:
                 ax.spines['right'].set_visible(False)
                 ax.spines['left'].set_color(color)
                 ax.spines['left'].set_linewidth(1.5)
@@ -835,7 +872,7 @@ class RTTViewer:
                 ax.tick_params(axis='y', colors=color, labelsize=9, length=4, width=0.8)
                 ax.set_ylabel(series_name, color=color, fontsize=10, labelpad=8)
                 # Offset the spine to avoid overlap
-                ax.spines['right'].set_position(('outward', 60 * (i - 1)))
+                ax.spines['right'].set_position(('outward', 60 * (axis_index - 2)))
 
             ax.tick_params(axis='x', colors=self.TEXT_COLOR, labelsize=9, length=4, width=0.8)
 
