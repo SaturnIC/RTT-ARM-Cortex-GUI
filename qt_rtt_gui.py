@@ -57,6 +57,8 @@ MAX_LOG_LINES_PER_REFRESH = 5_000
 MAX_SERIES_SAMPLES = 100_000
 MAX_SERIES_VALUES_SHOWN = 1_000
 MAX_LOG_DISPLAY_LINES = 20_000
+CONNECT_TIMEOUT_s = 60.0
+DISCONNECT_TIMEOUT_s = 8.0
 
 # Grey + green + yellow palette. Neutral grey surfaces (no color tint) with
 # crisp 3D bevels: bright top/left and dark bottom/right for raised elements,
@@ -354,6 +356,8 @@ class QtRTTViewer(QMainWindow):
         self._last_acquisition_stats_text = ""
         self._last_plot_refresh_time = 0.0
         self._connection_state = "disconnected"
+        self._connection_state_started_at = time.time()
+        self._connection_epoch = 0
         self._gui_connected = False
         self._connection_details_text = ""
         self._connect_thread = None
@@ -917,47 +921,56 @@ class QtRTTViewer(QMainWindow):
             rolling_window_seconds=self._rolling_window_seconds(),
         )
 
-    def _connect_in_background(self, mcu_name, interface):
+    def _connect_in_background(self, mcu_name, interface, epoch):
         try:
             connected = self._rtt_handler.connect(mcu_name, interface=interface)
         except Exception as error:
-            self._connection_control_queue.put({"connect_error": str(error)})
+            self._connection_control_queue.put({"connect_error": str(error), "epoch": epoch})
             return
         if connected:
             self._connection_control_queue.put({
                 "connected": True,
                 "mcu_name": mcu_name,
                 "connection_info": self._rtt_handler.get_connection_info(),
+                "epoch": epoch,
             })
         else:
-            self._connection_control_queue.put({"connect_error": "Connection was not established."})
+            self._connection_control_queue.put({"connect_error": "Connection was not established.", "epoch": epoch})
 
-    def _disconnect_in_background(self):
+    def _disconnect_in_background(self, epoch):
         try:
             self._rtt_handler.disconnect()
         finally:
-            self._connection_control_queue.put({"disconnected": True})
+            self._connection_control_queue.put({"disconnected": True, "epoch": epoch})
 
     def _on_connect_clicked(self):
         mcu = self.mcu_combo.currentText()
         interface = self.interface_combo.currentText()
         self.last_interface = interface
         self._save_config()
+        self._connection_epoch += 1
         self._set_connection_state("connecting")
         self._connect_thread = threading.Thread(
             target=self._connect_in_background,
-            args=(mcu, interface),
+            args=(mcu, interface, self._connection_epoch),
             name="jlink-connect",
             daemon=True,
         )
         self._connect_thread.start()
 
     def _on_disconnect_clicked(self):
+        self._connection_epoch += 1
         self._set_connection_state("disconnecting")
-        threading.Thread(target=self._disconnect_in_background, name="jlink-disconnect", daemon=True).start()
+        threading.Thread(
+            target=self._disconnect_in_background,
+            args=(self._connection_epoch,),
+            name="jlink-disconnect",
+            daemon=True,
+        ).start()
 
     def _set_connection_state(self, state):
         self._connection_state = state
+        self._connection_state_started_at = time.time()
         self._gui_connected = state == "connected"
         labels = {
             "connected": ("Connected", SUCCESS),
@@ -981,6 +994,10 @@ class QtRTTViewer(QMainWindow):
                 message = self._connection_control_queue.get_nowait()
             except queue.Empty:
                 return
+            if message.get("epoch") != self._connection_epoch:
+                # Stale result from an abandoned connect/disconnect; ignore it so
+                # it cannot clobber a newer operation's state.
+                continue
             if message.get("connected"):
                 self._update_mcu_history(message.get("mcu_name", self.mcu_combo.currentText()))
                 info = message.get("connection_info") or {}
@@ -1121,6 +1138,18 @@ class QtRTTViewer(QMainWindow):
         if self._gui_connected and not self._rtt_handler.is_connected:
             self._set_connection_state("disconnected")
 
+        # Recover from a connect/disconnect that never completes (e.g. a J-Link
+        # call that hangs) so the connection controls never stay locked up.
+        if self._connection_state in ("connecting", "disconnecting"):
+            timeout = (
+                DISCONNECT_TIMEOUT_s
+                if self._connection_state == "disconnecting"
+                else CONNECT_TIMEOUT_s
+            )
+            if time.time() - self._connection_state_started_at > timeout:
+                self._connection_details_text = ""
+                self._set_connection_state("disconnected")
+
     def start(self):
         self._processing_thread = threading.Thread(
             target=self._log_processing_thread,
@@ -1135,8 +1164,14 @@ class QtRTTViewer(QMainWindow):
             event.accept()
             return
         self._close_requested = True
-        self._rtt_handler.disconnect()
         self._stop_processing.set()
+        # Run the native disconnect off the GUI thread: a J-Link call that hangs
+        # must not freeze the window on close.
+        threading.Thread(
+            target=self._rtt_handler.disconnect,
+            name="jlink-close-disconnect",
+            daemon=True,
+        ).start()
         if self._processing_thread and self._processing_thread.is_alive():
             self._processing_thread.join(timeout=2)
         self._save_config()

@@ -9,6 +9,7 @@ from libs.jlink.rtt_handler_interface import RTTHandlerInterface
 class RTTHandler(RTTHandlerInterface):
     _MAX_READS_PER_LOOP = 8
     _MAX_LINES_PER_BATCH = 256
+    _DISCONNECT_JOIN_TIMEOUT_s = 2.0
 
     def __init__(self, log_processing_input_queue):
         self._jlink = pylink.JLink()
@@ -98,15 +99,19 @@ class RTTHandler(RTTHandlerInterface):
             self._stop_event.set()
             thread = self._rtt_thread
 
-
         if thread is not None and thread is not threading.current_thread():
-            thread.join()
+            # Bound the wait so a reader stuck in a blocking J-Link call cannot
+            # hang disconnect() forever.
+            thread.join(timeout=self._DISCONNECT_JOIN_TIMEOUT_s)
 
         with self._connection_lock:
             self._connected = False
             self._stop_event.set()
             self._rtt_thread = None
-            self._close_jlink()
+
+        # Close outside the lock so a slow/hung native close cannot hold
+        # _connection_lock and deadlock a later connect()/disconnect().
+        self._close_jlink()
 
     def _close_jlink(self):
         try:
