@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QCompleter,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -67,6 +68,205 @@ ACCENT = "#2D6A9F"
 SUCCESS = "#5FA05F"
 DANGER = "#C05050"
 
+APP_STYLESHEET = f"""
+QMainWindow, QDialog, QWidget {{
+    background-color: {BG};
+    color: {TEXT};
+    font-size: 10pt;
+}}
+QLabel {{
+    background: transparent;
+    color: {TEXT};
+}}
+QFrame#RaisedPanel {{
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                      stop:0 #303030, stop:1 #202020);
+    border: 1px solid #0C0C0C;
+    border-top-color: #787878;
+    border-left-color: #6A6A6A;
+    border-right-color: #151515;
+    border-bottom-color: #0A0A0A;
+    border-radius: 5px;
+    padding: 5px;
+}}
+QGroupBox {{
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                      stop:0 #303030, stop:1 #202020);
+    border: 1px solid #0C0C0C;
+    border-top-color: #7A7A7A;
+    border-left-color: #6C6C6C;
+    border-right-color: #151515;
+    border-bottom-color: #0A0A0A;
+    border-radius: 5px;
+    margin-top: 13px;
+    padding: 10px 7px 7px 7px;
+    font-weight: bold;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0 6px;
+    color: {SERIES};
+    background-color: {BG};
+}}
+QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QListWidget {{
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                      stop:0 #242424, stop:1 #343434);
+    color: {TEXT};
+    border: 1px solid #141414;
+    border-top-color: #0B0B0B;
+    border-left-color: #0D0D0D;
+    border-right-color: #737373;
+    border-bottom-color: #7B7B7B;
+    border-radius: 3px;
+    padding: 4px 6px;
+    selection-background-color: {ACCENT};
+    selection-color: #FFFFFF;
+}}
+QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QListWidget:focus {{
+    border-top-color: #171717;
+    border-left-color: #171717;
+    border-right-color: {ACCENT};
+    border-bottom-color: {ACCENT};
+}}
+QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 20px;
+    border-left: 1px solid #171717;
+    border-top-right-radius: 3px;
+    border-bottom-right-radius: 3px;
+    background-color: #2B2B2B;
+}}
+QComboBox::down-arrow {{
+    width: 0px;
+    height: 0px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid #B8B8B8;
+}}
+QListWidget::item {{
+    padding: 3px 4px;
+    border-radius: 2px;
+}}
+QListWidget::item:selected {{
+    background-color: {ACCENT};
+    color: #FFFFFF;
+}}
+QPushButton {{
+    color: #E4E4E4;
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                      stop:0 #565656, stop:1 #262626);
+    border: 1px solid #0D0D0D;
+    border-top-color: #818181;
+    border-left-color: #727272;
+    border-right-color: #171717;
+    border-bottom-color: #0B0B0B;
+    border-radius: 4px;
+    padding: 6px 12px;
+    min-height: 20px;
+    font-weight: bold;
+}}
+QPushButton:hover {{
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                      stop:0 #565656, stop:1 #333333);
+    border-top-color: #777777;
+    border-left-color: #6B6B6B;
+}}
+QPushButton:pressed {{
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                      stop:0 #242424, stop:1 #3A3A3A);
+    border-top-color: #121212;
+    border-left-color: #151515;
+    border-right-color: #696969;
+    border-bottom-color: #707070;
+    padding-top: 7px;
+    padding-left: 13px;
+    padding-right: 11px;
+    padding-bottom: 5px;
+}}
+QPushButton:disabled {{
+    color: #777777;
+    background-color: #292929;
+    border-top-color: #3D3D3D;
+    border-left-color: #3A3A3A;
+    border-right-color: #202020;
+    border-bottom-color: #1D1D1D;
+}}
+QTabWidget::pane {{
+    background-color: #242424;
+    border: 1px solid #141414;
+    border-top-color: #555555;
+    border-left-color: #4D4D4D;
+    border-right-color: #191919;
+    border-bottom-color: #151515;
+    border-radius: 4px;
+    top: -1px;
+}}
+QTabBar::tab {{
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                      stop:0 #3B3B3B, stop:1 #262626);
+    color: #B8B8B8;
+    border: 1px solid #151515;
+    border-top-color: #585858;
+    border-left-color: #4E4E4E;
+    border-right-color: #1A1A1A;
+    border-bottom-color: #222222;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+    padding: 7px 18px;
+    margin-right: 2px;
+}}
+QTabBar::tab:selected {{
+    color: #FFFFFF;
+    background-color: #303030;
+    border-bottom-color: #303030;
+}}
+QTabBar::tab:hover:!selected {{
+    background-color: #444444;
+}}
+QScrollBar:vertical {{
+    background: #202020;
+    width: 13px;
+    margin: 0px;
+    border: 1px solid #141414;
+    border-left-color: #454545;
+}}
+QScrollBar::handle:vertical {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                stop:0 #3A3A3A, stop:0.5 #555555, stop:1 #303030);
+    min-height: 24px;
+    border: 1px solid #161616;
+    border-top-color: #686868;
+    border-left-color: #606060;
+    border-radius: 3px;
+}}
+QScrollBar:horizontal {{
+    background: #202020;
+    height: 13px;
+    margin: 0px;
+    border: 1px solid #141414;
+    border-top-color: #454545;
+}}
+QScrollBar::handle:horizontal {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                stop:0 #3A3A3A, stop:0.5 #555555, stop:1 #303030);
+    min-width: 24px;
+    border: 1px solid #161616;
+    border-top-color: #686868;
+    border-left-color: #606060;
+    border-radius: 3px;
+}}
+QScrollBar::add-line, QScrollBar::sub-line {{
+    width: 0px;
+    height: 0px;
+}}
+QScrollBar::add-page, QScrollBar::sub-page {{
+    background: #252525;
+}}
+"""
+
 
 class LogDisplay:
     """QPlainTextEdit-backed display with bounded retention and highlighting."""
@@ -75,10 +275,7 @@ class LogDisplay:
         self.widget = QPlainTextEdit()
         self.widget.setReadOnly(True)
         self.widget.setMaximumBlockCount(MAX_LOG_DISPLAY_LINES)
-        self.widget.setStyleSheet(
-            f"background-color: {SURFACE}; color: {TEXT}; "
-            "font-family: Consolas, monospace; font-size: 10pt;"
-        )
+        self.widget.setStyleSheet("font-family: Consolas, monospace; font-size: 10pt;")
 
     def clear(self):
         self.widget.clear()
@@ -117,14 +314,7 @@ class QtRTTViewer(QMainWindow):
         self.demo = demo
         self.setWindowTitle("ARM Cortex RTT GUI")
         self.resize(1280, 820)
-        self.setStyleSheet(
-            f"QMainWindow, QWidget {{ background-color: {BG}; color: {TEXT}; }}"
-            f"QLineEdit, QPlainTextEdit, QComboBox, QListWidget {{ "
-            f"background-color: {INPUT_BG}; color: {TEXT}; border: 1px solid #404040; }}"
-            f"QPushButton {{ background-color: {SURFACE}; color: #DCDCDC; padding: 5px 10px; }}"
-            f"QPushButton:hover {{ background-color: #404040; }}"
-            f"QTabWidget::pane {{ border: 1px solid #404040; }}"
-        )
+        self.setStyleSheet(APP_STYLESHEET)
 
         self._rtt_handler = DemoRTTHandler(None) if demo else RTTHandler(None)
         self.supported_mcu_list = self._rtt_handler.get_supported_mcus()
@@ -183,7 +373,9 @@ class QtRTTViewer(QMainWindow):
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
 
-        connection_row = QHBoxLayout()
+        connection_panel = QFrame()
+        connection_panel.setObjectName("RaisedPanel")
+        connection_row = QHBoxLayout(connection_panel)
         connection_row.addWidget(QLabel("MCU:"))
         self.mcu_combo = QComboBox()
         self.mcu_combo.setEditable(True)
@@ -217,7 +409,7 @@ class QtRTTViewer(QMainWindow):
         self.status_dot = QLabel("\u25CF")
         self.status_dot.setStyleSheet(f"color: {MUTED}; font-size: 16px;")
         connection_row.addWidget(self.status_dot)
-        root.addLayout(connection_row)
+        root.addWidget(connection_panel)
 
         self.tabs = QTabWidget()
         root.addWidget(self.tabs, 1)
@@ -231,7 +423,9 @@ class QtRTTViewer(QMainWindow):
         self.log_display = LogDisplay()
         layout.addWidget(self.log_display.widget, 1)
 
-        controls = QHBoxLayout()
+        controls_panel = QFrame()
+        controls_panel.setObjectName("RaisedPanel")
+        controls = QHBoxLayout(controls_panel)
         controls.addWidget(QLabel("Filter:"))
         self.filter_input = QLineEdit()
         self.filter_input.textChanged.connect(self._on_filter_changed)
@@ -251,7 +445,7 @@ class QtRTTViewer(QMainWindow):
         save_button = QPushButton("Save")
         save_button.clicked.connect(self._on_save_clicked)
         controls.addWidget(save_button)
-        layout.addLayout(controls)
+        layout.addWidget(controls_panel)
         return tab
 
     def _build_series_tab(self):
@@ -332,7 +526,9 @@ class QtRTTViewer(QMainWindow):
     def _build_plot_tab(self):
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        controls = QHBoxLayout()
+        controls_panel = QFrame()
+        controls_panel.setObjectName("RaisedPanel")
+        controls = QHBoxLayout(controls_panel)
         self.plot_combo = []
         for index in range(3):
             controls.addWidget(QLabel(f"Series {index + 1}:"))
@@ -360,7 +556,7 @@ class QtRTTViewer(QMainWindow):
         home_button.clicked.connect(self._on_plot_home)
         controls.addWidget(home_button)
         controls.addStretch(1)
-        layout.addLayout(controls)
+        layout.addWidget(controls_panel)
 
         self.plot_widget = QtPlotWidget()
         layout.addWidget(self.plot_widget, 1)
