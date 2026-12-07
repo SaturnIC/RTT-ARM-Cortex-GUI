@@ -141,10 +141,6 @@ class RTTHandler(RTTHandlerInterface):
                 # Wait for the optional terminal zero after FF.
                 self._byte_buffer = data[-2:]
                 data = data[:-2]
-            elif data.endswith(b'\n'):
-                # A following FF may modify this newline.
-                self._byte_buffer = data[-1:]
-                data = data[:-1]
 
         data = self.remove_ansi_bytes(data)
         data = data.replace(b'\n\xff0', b'\n').replace(b'\n\xff', b'\n')

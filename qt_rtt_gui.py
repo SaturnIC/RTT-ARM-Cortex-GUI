@@ -1095,7 +1095,10 @@ class QtRTTViewer(QMainWindow):
             highlighted_log_lines.extend(update_info["highlighted_text_list"])
         if received:
             self.log_display.display_log_update({
-                "highlighted_text_list": highlighted_log_lines[:MAX_LOG_LINES_PER_REFRESH],
+                # The loop may include one final batch after crossing the
+                # refresh threshold. Render it whole instead of discarding its
+                # remaining lines.
+                "highlighted_text_list": highlighted_log_lines,
                 "append": append,
             })
 

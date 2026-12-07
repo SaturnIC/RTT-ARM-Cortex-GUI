@@ -110,14 +110,22 @@ def test_incremental_utf8_lines_and_leading_digits(monkeypatch):
     assert fake.closed
 
 
+def test_complete_line_does_not_wait_for_more_data(monkeypatch):
+    handler, _, log_queue = make_handler(monkeypatch, [b"boot message\n"])
+    handler.connect("test_mcu")
+    _, lines = wait_for_lines(log_queue, 1)
+
+    assert lines == ["boot message\n"]
+    handler.disconnect()
+
+
 def test_ansi_and_ff_sequences_across_reads(monkeypatch):
     handler, _, log_queue = make_handler(monkeypatch, [
         b"\x1b[3", b"1mred\x1b[0", b"m\nvalue\n\xff", b"0next\n"
     ])
     handler.connect("test_mcu")
-    _, lines = wait_for_lines(log_queue, 2)
+    _, lines = wait_for_lines(log_queue, 3)
     handler.disconnect()
-    lines.extend(log_queue.get(timeout=1)["lines"])
 
     assert lines == ["red\n", "value\n", "next\n"]
 
